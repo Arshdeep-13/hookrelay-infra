@@ -1,0 +1,205 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >
+  HookRelay API Fargate service using ECS-native blue/green deployments.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: hookrelay
+    AllowedPattern: "^[a-z][a-z0-9-]{1,22}$"
+
+  Environment:
+    Type: String
+    Default: int
+    AllowedValues:
+      - int
+      - uat
+      - prod
+
+  NetworkStackName:
+    Type: String
+    Default: hookrelay-int-network
+
+  SecurityStackName:
+    Type: String
+    Default: hookrelay-int-security
+
+  ECSStackName:
+    Type: String
+    Default: hookrelay-int-ecs
+
+  ECRStackName:
+    Type: String
+    Default: hookrelay-int-ecr
+
+  ALBStackName:
+    Type: String
+    Default: hookrelay-int-alb
+
+  ApiImageTag:
+    Type: String
+    AllowedPattern: "^git-[a-f0-9]{7,40}$"
+    Description: Immutable image tag built from the backend commit SHA.
+
+  ApiRuntimeSecretArn:
+    Type: String
+    Description: ARN of the API runtime JSON secret in Secrets Manager.
+    AllowedPattern: "^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$"
+
+  ApiDesiredCount:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 10
+    Description: Zero keeps the service stopped until an explicit deployment.
+
+  ApiContainerPort:
+    Type: Number
+    Default: 8080
+    MinValue: 1
+    MaxValue: 65535
+
+  BakeTimeInMinutes:
+    Type: Number
+    Default: 10
+    MinValue: 1
+    MaxValue: 1440
+
+Resources:
+  ApiTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-${Environment}-api"
+      Cpu: "512"
+      Memory: "1024"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn:
+        Fn::ImportValue:
+          Fn::Sub: "${ECSStackName}-TaskExecutionRoleArn"
+      TaskRoleArn:
+        Fn::ImportValue:
+          Fn::Sub: "${ECSStackName}-ApiTaskRoleArn"
+      RuntimePlatform:
+        OperatingSystemFamily: LINUX
+        CpuArchitecture: X86_64
+      ContainerDefinitions:
+        - Name: hookrelay-api
+          Image:
+            Fn::Join:
+              - ""
+              - - Fn::ImportValue:
+                    Fn::Sub: "${ECRStackName}-ApiRepositoryUri"
+                - ":"
+                - !Ref ApiImageTag
+          Essential: true
+          PortMappings:
+            - ContainerPort: !Ref ApiContainerPort
+              Protocol: tcp
+          Environment:
+            - Name: PORT
+              Value: !Sub "${ApiContainerPort}"
+            - Name: ENV
+              Value: production
+            - Name: GIN_MODE
+              Value: release
+          Secrets:
+            - Name: DATABASE_URL
+              ValueFrom: !Sub "${ApiRuntimeSecretArn}:DATABASE_URL::"
+            - Name: JWT_SECRET
+              ValueFrom: !Sub "${ApiRuntimeSecretArn}:JWT_SECRET::"
+            - Name: API_KEY_PEPPER_V1
+              ValueFrom: !Sub "${ApiRuntimeSecretArn}:API_KEY_PEPPER_V1::"
+            - Name: ENDPOINT_ENCRYPTION_KEY_V1
+              ValueFrom: !Sub "${ApiRuntimeSecretArn}:ENDPOINT_ENCRYPTION_KEY_V1::"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group:
+                Fn::ImportValue:
+                  Fn::Sub: "${ECSStackName}-ApiLogGroupName"
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: api
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  ApiService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: !Sub "${ProjectName}-${Environment}-api"
+      Cluster:
+        Fn::ImportValue:
+          Fn::Sub: "${ECSStackName}-ECSClusterArn"
+      TaskDefinition: !Ref ApiTaskDefinition
+      LaunchType: FARGATE
+      PlatformVersion: "1.4.0"
+      SchedulingStrategy: REPLICA
+      DesiredCount: !Ref ApiDesiredCount
+      HealthCheckGracePeriodSeconds: 60
+      DeploymentController:
+        Type: ECS
+      DeploymentConfiguration:
+        Strategy: BLUE_GREEN
+        MaximumPercent: 200
+        MinimumHealthyPercent: 100
+        BakeTimeInMinutes: !Ref BakeTimeInMinutes
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          SecurityGroups:
+            - Fn::ImportValue:
+                Fn::Sub: "${SecurityStackName}-ApiSecurityGroupId"
+          Subnets:
+            - Fn::ImportValue:
+                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetAId"
+            - Fn::ImportValue:
+                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetBId"
+      LoadBalancers:
+        - ContainerName: hookrelay-api
+          ContainerPort: !Ref ApiContainerPort
+          TargetGroupArn:
+            Fn::ImportValue:
+              Fn::Sub: "${ALBStackName}-BlueTargetGroupArn"
+          AdvancedConfiguration:
+            AlternateTargetGroupArn:
+              Fn::ImportValue:
+                Fn::Sub: "${ALBStackName}-GreenTargetGroupArn"
+            ProductionListenerRule:
+              Fn::ImportValue:
+                Fn::Sub: "${ALBStackName}-ApiProductionListenerRuleArn"
+            RoleArn:
+              Fn::ImportValue:
+                Fn::Sub: "${ECSStackName}-ECSLoadBalancerInfrastructureRoleArn"
+      EnableECSManagedTags: true
+      PropagateTags: SERVICE
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-api-service"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+Outputs:
+  ApiServiceName:
+    Description: ECS API service name.
+    Value: !GetAtt ApiService.Name
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiServiceName"
+
+  ApiServiceArn:
+    Description: ECS API service ARN.
+    Value: !Ref ApiService
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiServiceArn"
+
+  ApiTaskDefinitionArn:
+    Description: API task definition ARN.
+    Value: !Ref ApiTaskDefinition
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiTaskDefinitionArn"

@@ -1,0 +1,7 @@
+[
+  {"ParameterKey":"ProjectName","ParameterValue":"hookrelay"},
+  {"ParameterKey":"Environment","ParameterValue":"int"},
+  {"ParameterKey":"ApiRuntimeSecretArn","ParameterValue":"REPLACE_WITH_API_RUNTIME_SECRET_ARN"},
+  {"ParameterKey":"WorkerRuntimeSecretArn","ParameterValue":"REPLACE_WITH_WORKER_RUNTIME_SECRET_ARN"},
+  {"ParameterKey":"MigrationRuntimeSecretArn","ParameterValue":"REPLACE_WITH_MIGRATION_RUNTIME_SECRET_ARN"}
+]

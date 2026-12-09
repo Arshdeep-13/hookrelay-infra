@@ -1,0 +1,5 @@
+[
+  {"ParameterKey":"ProjectName","ParameterValue":"hookrelay"},
+  {"ParameterKey":"ImageRetentionCount","ParameterValue":"30"},
+  {"ParameterKey":"UntaggedImageRetentionDays","ParameterValue":"7"}
+]

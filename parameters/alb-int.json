@@ -1,0 +1,8 @@
+[
+  {"ParameterKey":"ProjectName","ParameterValue":"hookrelay"},
+  {"ParameterKey":"Environment","ParameterValue":"int"},
+  {"ParameterKey":"NetworkStackName","ParameterValue":"hookrelay-int-network"},
+  {"ParameterKey":"SecurityStackName","ParameterValue":"hookrelay-int-security"},
+  {"ParameterKey":"CertificateArn","ParameterValue":"REPLACE_WITH_VALID_ACM_CERTIFICATE_ARN"},
+  {"ParameterKey":"ApiContainerPort","ParameterValue":"8080"}
+]

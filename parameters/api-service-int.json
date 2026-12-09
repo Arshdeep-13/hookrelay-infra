@@ -1,0 +1,14 @@
+[
+  {"ParameterKey":"ProjectName","ParameterValue":"hookrelay"},
+  {"ParameterKey":"Environment","ParameterValue":"int"},
+  {"ParameterKey":"NetworkStackName","ParameterValue":"hookrelay-int-network"},
+  {"ParameterKey":"SecurityStackName","ParameterValue":"hookrelay-int-security"},
+  {"ParameterKey":"ECSStackName","ParameterValue":"hookrelay-int-ecs"},
+  {"ParameterKey":"ECRStackName","ParameterValue":"hookrelay-int-ecr"},
+  {"ParameterKey":"ALBStackName","ParameterValue":"hookrelay-int-alb"},
+  {"ParameterKey":"ApiImageTag","ParameterValue":"git-0000000"},
+  {"ParameterKey":"ApiRuntimeSecretArn","ParameterValue":"REPLACE_WITH_API_RUNTIME_SECRET_ARN"},
+  {"ParameterKey":"ApiDesiredCount","ParameterValue":"0"},
+  {"ParameterKey":"ApiContainerPort","ParameterValue":"8080"},
+  {"ParameterKey":"BakeTimeInMinutes","ParameterValue":"10"}
+]

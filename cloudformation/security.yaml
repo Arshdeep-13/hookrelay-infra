@@ -283,8 +283,8 @@ Resources:
     Properties:
       GroupId: !Ref MigrationSecurityGroup
       IpProtocol: tcp
-      FromPort: 5432
-      ToPort: 5432
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
       DestinationSecurityGroupId: !Ref DatabaseSecurityGroup
       Description: Allow migration tasks to connect to PostgreSQL.
 
@@ -303,8 +303,8 @@ Resources:
     Properties:
       GroupId: !Ref DatabaseSecurityGroup
       IpProtocol: tcp
-      FromPort: 5432
-      ToPort: 5432
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
       SourceSecurityGroupId: !Ref MigrationSecurityGroup
       Description: Allow PostgreSQL connections from migration tasks.
 
