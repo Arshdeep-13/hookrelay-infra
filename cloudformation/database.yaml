@@ -1,0 +1,214 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >
+  HookRelay PostgreSQL database foundation.
+  Provisions a private, encrypted RDS PostgreSQL instance.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: hookrelay
+
+  Environment:
+    Type: String
+    Default: int
+    AllowedValues:
+      - int
+      - uat
+      - prod
+
+  NetworkStackName:
+    Type: String
+    Default: hookrelay-int-network
+    Description: Stack exporting the isolated database subnet IDs.
+
+  SecurityStackName:
+    Type: String
+    Default: hookrelay-int-security
+    Description: Stack exporting the database security group ID.
+
+  DatabaseName:
+    Type: String
+    Default: hookrelay
+    AllowedPattern: "^[a-zA-Z][a-zA-Z0-9_]{0,62}$"
+
+  MasterUsername:
+    Type: String
+    Default: hookrelay_admin
+    AllowedPattern: "^[a-zA-Z][a-zA-Z0-9_]{0,62}$"
+    NoEcho: true
+
+  DBInstanceClass:
+    Type: String
+    Default: db.t4g.micro
+    AllowedPattern: "^db\\.[a-z0-9]+\\.[a-z0-9]+$"
+
+  AllocatedStorage:
+    Type: Number
+    Default: 20
+    MinValue: 20
+    MaxValue: 100
+
+  DatabasePort:
+    Type: Number
+    Default: 5432
+    MinValue: 1
+    MaxValue: 65535
+
+  BackupRetentionPeriod:
+    Type: Number
+    Default: 1
+    MinValue: 0
+    MaxValue: 35
+    Description: Set to 0 to disable automated backups.
+
+  MultiAZ:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+
+  DeletionProtection:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+
+Conditions:
+  UseMultiAZ: !Equals
+    - !Ref MultiAZ
+    - "true"
+
+  UseDeletionProtection: !Equals
+    - !Ref DeletionProtection
+    - "true"
+
+Resources:
+  # --------------------------------------------------
+  # DB Subnet Group
+  # --------------------------------------------------
+
+  DatabaseSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: !Sub "${ProjectName}-${Environment} isolated database subnets"
+
+      SubnetIds:
+        - Fn::ImportValue:
+            Fn::Sub: "${NetworkStackName}-DbIsolatedSubnetAId"
+
+        - Fn::ImportValue:
+            Fn::Sub: "${NetworkStackName}-DbIsolatedSubnetBId"
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-db-subnet-group"
+
+        - Key: Project
+          Value: !Ref ProjectName
+
+        - Key: Environment
+          Value: !Ref Environment
+
+  # --------------------------------------------------
+  # PostgreSQL RDS Instance
+  # --------------------------------------------------
+
+  Database:
+    Type: AWS::RDS::DBInstance
+
+    # Development teardown intentionally deletes database data.
+    # Create a manual snapshot before deleting when data matters.
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+
+    Properties:
+      DBInstanceIdentifier: !Sub "${ProjectName}-${Environment}-postgres"
+
+      Engine: postgres
+
+      # EngineVersion omitted to use the regional default.
+      DBInstanceClass: !Ref DBInstanceClass
+
+      DBName: !Ref DatabaseName
+      MasterUsername: !Ref MasterUsername
+
+      # RDS generates and manages the master password.
+      ManageMasterUserPassword: true
+
+      Port: !Ref DatabasePort
+
+      AllocatedStorage: !Ref AllocatedStorage
+      StorageType: gp3
+      StorageEncrypted: true
+
+      DBSubnetGroupName: !Ref DatabaseSubnetGroup
+
+      VPCSecurityGroups:
+        - Fn::ImportValue:
+            Fn::Sub: "${SecurityStackName}-DatabaseSecurityGroupId"
+
+      PubliclyAccessible: false
+
+      BackupRetentionPeriod: !Ref BackupRetentionPeriod
+
+      AutoMinorVersionUpgrade: true
+
+      MultiAZ: !If
+        - UseMultiAZ
+        - true
+        - false
+
+      DeletionProtection: !If
+        - UseDeletionProtection
+        - true
+        - false
+
+      CopyTagsToSnapshot: true
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-postgres"
+
+        - Key: Project
+          Value: !Ref ProjectName
+
+        - Key: Environment
+          Value: !Ref Environment
+
+Outputs:
+  DatabaseInstanceIdentifier:
+    Description: RDS instance identifier.
+    Value: !Ref Database
+    Export:
+      Name: !Sub "${AWS::StackName}-DatabaseInstanceIdentifier"
+
+  DatabaseEndpointAddress:
+    Description: Private PostgreSQL endpoint.
+    Value: !GetAtt Database.Endpoint.Address
+    Export:
+      Name: !Sub "${AWS::StackName}-DatabaseEndpointAddress"
+
+  DatabaseEndpointPort:
+    Description: PostgreSQL port.
+    Value: !GetAtt Database.Endpoint.Port
+    Export:
+      Name: !Sub "${AWS::StackName}-DatabaseEndpointPort"
+
+  DatabaseName:
+    Description: PostgreSQL database name.
+    Value: !Ref DatabaseName
+    Export:
+      Name: !Sub "${AWS::StackName}-DatabaseName"
+
+  DatabaseMasterSecretArn:
+    Description: ARN of the RDS-managed master credentials secret.
+    Value: !GetAtt Database.MasterUserSecret.SecretArn
+    Export:
+      Name: !Sub "${AWS::StackName}-DatabaseMasterSecretArn"
+
+  DatabaseSubnetGroupName:
+    Description: RDS subnet group name.
+    Value: !Ref DatabaseSubnetGroup
