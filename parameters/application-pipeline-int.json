@@ -1,0 +1,14 @@
+[
+  {"ParameterKey":"ProjectName","ParameterValue":"hookrelay"},
+  {"ParameterKey":"Environment","ParameterValue":"int"},
+  {"ParameterKey":"BackendRepositoryFullName","ParameterValue":"Arshdeep-13/hookrelay-backend"},
+  {"ParameterKey":"BackendBranchName","ParameterValue":"int"},
+  {"ParameterKey":"CodeStarConnectionArn","ParameterValue":"REPLACE_WITH_ACTIVE_CODESTAR_CONNECTION_ARN"},
+  {"ParameterKey":"NetworkStackName","ParameterValue":"hookrelay-int-network"},
+  {"ParameterKey":"SecurityStackName","ParameterValue":"hookrelay-int-security"},
+  {"ParameterKey":"ECSStackName","ParameterValue":"hookrelay-int-ecs"},
+  {"ParameterKey":"ECRStackName","ParameterValue":"hookrelay-int-ecr"},
+  {"ParameterKey":"ApiServiceStackName","ParameterValue":"hookrelay-int-api-service"},
+  {"ParameterKey":"WorkerServiceStackName","ParameterValue":"hookrelay-int-worker-service"},
+  {"ParameterKey":"SmokeTestUrl","ParameterValue":"https://REPLACE_WITH_API_DOMAIN"}
+]
