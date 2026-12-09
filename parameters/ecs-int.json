@@ -1,7 +1,7 @@
 [
   {"ParameterKey":"ProjectName","ParameterValue":"hookrelay"},
   {"ParameterKey":"Environment","ParameterValue":"int"},
-  {"ParameterKey":"ApiRuntimeSecretArn","ParameterValue":"REPLACE_WITH_API_RUNTIME_SECRET_ARN"},
-  {"ParameterKey":"WorkerRuntimeSecretArn","ParameterValue":"REPLACE_WITH_WORKER_RUNTIME_SECRET_ARN"},
-  {"ParameterKey":"MigrationRuntimeSecretArn","ParameterValue":"REPLACE_WITH_MIGRATION_RUNTIME_SECRET_ARN"}
+  {"ParameterKey":"ApiRuntimeSecretArn","ParameterValue":"arn:aws:secretsmanager:ap-south-1:583880311901:secret:hookrelay/int/api-4q7Tl8"},
+  {"ParameterKey":"WorkerRuntimeSecretArn","ParameterValue":"arn:aws:secretsmanager:ap-south-1:583880311901:secret:hookrelay/int/worker-BYA7k4"},
+  {"ParameterKey":"MigrationRuntimeSecretArn","ParameterValue":"arn:aws:secretsmanager:ap-south-1:583880311901:secret:hookrelay/int/migration-U6faMm"}
 ]
