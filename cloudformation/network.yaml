@@ -1,0 +1,465 @@
+
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  HookRelay network foundation.
+  Creates a VPC with public, private application,
+  and isolated database subnets across two AZs.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: hookrelay
+    AllowedPattern: "^[a-z][a-z0-9-]{1,22}$"
+    Description: Project name used in resource tags.
+
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+
+  AvailabilityZoneA:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Description: First Availability Zone.
+
+  AvailabilityZoneB:
+    Type: AWS::EC2::AvailabilityZone::Name
+    Description: Second Availability Zone.
+
+  VpcCidr:
+    Type: String
+    Default: 10.20.0.0/16
+
+  PublicSubnetACidr:
+    Type: String
+    Default: 10.20.0.0/24
+
+  PublicSubnetBCidr:
+    Type: String
+    Default: 10.20.1.0/24
+
+  AppPrivateSubnetACidr:
+    Type: String
+    Default: 10.20.10.0/24
+
+  AppPrivateSubnetBCidr:
+    Type: String
+    Default: 10.20.11.0/24
+
+  DbIsolatedSubnetACidr:
+    Type: String
+    Default: 10.20.20.0/24
+
+  DbIsolatedSubnetBCidr:
+    Type: String
+    Default: 10.20.21.0/24
+
+  NatGatewayMode:
+    Type: String
+    Default: Single
+    AllowedValues:
+      - Single
+      - PerAz
+    Description: >
+      Single creates one NAT Gateway for both application subnets.
+      PerAz creates one NAT Gateway in each Availability Zone.
+
+Conditions:
+  UsePerAzNat: !Equals
+    - !Ref NatGatewayMode
+    - PerAz
+
+Resources:
+
+  # --------------------------------------------------
+  # VPC
+  # --------------------------------------------------
+
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-vpc"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  # --------------------------------------------------
+  # Internet Gateway
+  # --------------------------------------------------
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-igw"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  InternetGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # --------------------------------------------------
+  # Public Subnets
+  # Used by ALB and NAT Gateways
+  # --------------------------------------------------
+
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref PublicSubnetACidr
+      AvailabilityZone: !Ref AvailabilityZoneA
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-public-a"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Tier
+          Value: public
+
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref PublicSubnetBCidr
+      AvailabilityZone: !Ref AvailabilityZoneB
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-public-b"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Tier
+          Value: public
+
+  # --------------------------------------------------
+  # Private Application Subnets
+  # Used by ECS API and Worker
+  # --------------------------------------------------
+
+  AppPrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref AppPrivateSubnetACidr
+      AvailabilityZone: !Ref AvailabilityZoneA
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-app-private-a"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Tier
+          Value: application
+
+  AppPrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref AppPrivateSubnetBCidr
+      AvailabilityZone: !Ref AvailabilityZoneB
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-app-private-b"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Tier
+          Value: application
+
+  # --------------------------------------------------
+  # Isolated Database Subnets
+  # Used by RDS PostgreSQL
+  # No internet route
+  # --------------------------------------------------
+
+  DbIsolatedSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref DbIsolatedSubnetACidr
+      AvailabilityZone: !Ref AvailabilityZoneA
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-db-isolated-a"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Tier
+          Value: database
+
+  DbIsolatedSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref DbIsolatedSubnetBCidr
+      AvailabilityZone: !Ref AvailabilityZoneB
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-db-isolated-b"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Tier
+          Value: database
+
+  # --------------------------------------------------
+  # Route Tables
+  # --------------------------------------------------
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-public-rt"
+
+  AppPrivateRouteTableA:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-app-private-a-rt"
+
+  AppPrivateRouteTableB:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-app-private-b-rt"
+
+  DbIsolatedRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-db-isolated-rt"
+
+  # --------------------------------------------------
+  # Subnet Route Table Associations
+  # --------------------------------------------------
+
+  PublicSubnetARouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetA
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnetBRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      RouteTableId: !Ref PublicRouteTable
+
+  AppPrivateSubnetARouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref AppPrivateSubnetA
+      RouteTableId: !Ref AppPrivateRouteTableA
+
+  AppPrivateSubnetBRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref AppPrivateSubnetB
+      RouteTableId: !Ref AppPrivateRouteTableB
+
+  DbIsolatedSubnetARouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref DbIsolatedSubnetA
+      RouteTableId: !Ref DbIsolatedRouteTable
+
+  DbIsolatedSubnetBRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref DbIsolatedSubnetB
+      RouteTableId: !Ref DbIsolatedRouteTable
+
+  # --------------------------------------------------
+  # Public Internet Route
+  # --------------------------------------------------
+
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  # --------------------------------------------------
+  # NAT Gateway A - Always Created
+  # --------------------------------------------------
+
+  NatGatewayEIPA:
+    Type: AWS::EC2::EIP
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-nat-eip-a"
+
+  NatGatewayA:
+    Type: AWS::EC2::NatGateway
+    DependsOn:
+      - PublicDefaultRoute
+      - PublicSubnetARouteTableAssociation
+    Properties:
+      AllocationId: !GetAtt NatGatewayEIPA.AllocationId
+      SubnetId: !Ref PublicSubnetA
+      ConnectivityType: public
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-nat-a"
+
+  # --------------------------------------------------
+  # NAT Gateway B - Only for PerAz Mode
+  # --------------------------------------------------
+
+  NatGatewayEIPB:
+    Type: AWS::EC2::EIP
+    Condition: UsePerAzNat
+    DependsOn: InternetGatewayAttachment
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-nat-eip-b"
+
+  NatGatewayB:
+    Type: AWS::EC2::NatGateway
+    Condition: UsePerAzNat
+    DependsOn:
+      - PublicDefaultRoute
+      - PublicSubnetBRouteTableAssociation
+    Properties:
+      AllocationId: !GetAtt NatGatewayEIPB.AllocationId
+      SubnetId: !Ref PublicSubnetB
+      ConnectivityType: public
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-nat-b"
+
+  # --------------------------------------------------
+  # Private Application Internet Routes
+  # --------------------------------------------------
+
+  AppPrivateDefaultRouteA:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref AppPrivateRouteTableA
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGatewayA
+
+  AppPrivateDefaultRouteB:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref AppPrivateRouteTableB
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !If
+        - UsePerAzNat
+        - !Ref NatGatewayB
+        - !Ref NatGatewayA
+
+  # --------------------------------------------------
+  # Database Route Table
+  # Intentionally has no default internet route
+  # --------------------------------------------------
+
+  # The VPC-local route is created automatically.
+  # Do not add a NAT Gateway or Internet Gateway route here.
+
+Outputs:
+
+  VpcId:
+    Description: HookRelay VPC ID.
+    Value: !Ref VPC
+    Export:
+      Name: !Sub "${AWS::StackName}-VpcId"
+
+  VpcCidr:
+    Description: VPC IPv4 CIDR.
+    Value: !Ref VpcCidr
+    Export:
+      Name: !Sub "${AWS::StackName}-VpcCidr"
+
+  PublicSubnetAId:
+    Description: Public subnet in Availability Zone A.
+    Value: !Ref PublicSubnetA
+    Export:
+      Name: !Sub "${AWS::StackName}-PublicSubnetAId"
+
+  PublicSubnetBId:
+    Description: Public subnet in Availability Zone B.
+    Value: !Ref PublicSubnetB
+    Export:
+      Name: !Sub "${AWS::StackName}-PublicSubnetBId"
+
+  AppPrivateSubnetAId:
+    Description: Private application subnet in Availability Zone A.
+    Value: !Ref AppPrivateSubnetA
+    Export:
+      Name: !Sub "${AWS::StackName}-AppPrivateSubnetAId"
+
+  AppPrivateSubnetBId:
+    Description: Private application subnet in Availability Zone B.
+    Value: !Ref AppPrivateSubnetB
+    Export:
+      Name: !Sub "${AWS::StackName}-AppPrivateSubnetBId"
+
+  DbIsolatedSubnetAId:
+    Description: Isolated database subnet in Availability Zone A.
+    Value: !Ref DbIsolatedSubnetA
+    Export:
+      Name: !Sub "${AWS::StackName}-DbIsolatedSubnetAId"
+
+  DbIsolatedSubnetBId:
+    Description: Isolated database subnet in Availability Zone B.
+    Value: !Ref DbIsolatedSubnetB
+    Export:
+      Name: !Sub "${AWS::StackName}-DbIsolatedSubnetBId"
+
+  NatGatewayAId:
+    Description: NAT Gateway in Availability Zone A.
+    Value: !Ref NatGatewayA
+    Export:
+      Name: !Sub "${AWS::StackName}-NatGatewayAId"
+
+  NatGatewayBId:
+    Condition: UsePerAzNat
+    Description: NAT Gateway in Availability Zone B.
+    Value: !Ref NatGatewayB
+    Export:
+      Name: !Sub "${AWS::StackName}-NatGatewayBId"

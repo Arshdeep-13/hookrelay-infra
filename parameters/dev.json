@@ -1,0 +1,14 @@
+[
+  "ProjectName=hookrelay",
+  "Environment=dev",
+  "AvailabilityZoneA=ap-south-1a",
+  "AvailabilityZoneB=ap-south-1b",
+  "VpcCidr=10.20.0.0/16",
+  "PublicSubnetACidr=10.20.0.0/24",
+  "PublicSubnetBCidr=10.20.1.0/24",
+  "AppPrivateSubnetACidr=10.20.10.0/24",
+  "AppPrivateSubnetBCidr=10.20.11.0/24",
+  "DbIsolatedSubnetACidr=10.20.20.0/24",
+  "DbIsolatedSubnetBCidr=10.20.21.0/24",
+  "NatGatewayMode=Single"
+]
