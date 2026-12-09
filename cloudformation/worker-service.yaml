@@ -51,6 +51,11 @@ Parameters:
     MaxValue: 10
     Description: Zero keeps the service stopped until an explicit deployment.
 
+Conditions:
+  IsIntegrationEnvironment: !Equals
+    - !Ref Environment
+    - int
+
 Resources:
   WorkerTaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -122,15 +127,23 @@ Resources:
           Rollback: true
       NetworkConfiguration:
         AwsvpcConfiguration:
-          AssignPublicIp: DISABLED
+          AssignPublicIp: !If [IsIntegrationEnvironment, ENABLED, DISABLED]
           SecurityGroups:
             - Fn::ImportValue:
                 Fn::Sub: "${SecurityStackName}-WorkerSecurityGroupId"
           Subnets:
-            - Fn::ImportValue:
-                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetAId"
-            - Fn::ImportValue:
-                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetBId"
+            - !If
+              - IsIntegrationEnvironment
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-PublicSubnetAId"
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-AppPrivateSubnetAId"
+            - !If
+              - IsIntegrationEnvironment
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-PublicSubnetBId"
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-AppPrivateSubnetBId"
       EnableECSManagedTags: true
       PropagateTags: SERVICE
       Tags:

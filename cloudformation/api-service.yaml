@@ -66,6 +66,11 @@ Parameters:
     MinValue: 1
     MaxValue: 1440
 
+Conditions:
+  IsIntegrationEnvironment: !Equals
+    - !Ref Environment
+    - int
+
 Resources:
   ApiTaskDefinition:
     Type: AWS::ECS::TaskDefinition
@@ -150,15 +155,23 @@ Resources:
         BakeTimeInMinutes: !Ref BakeTimeInMinutes
       NetworkConfiguration:
         AwsvpcConfiguration:
-          AssignPublicIp: DISABLED
+          AssignPublicIp: !If [IsIntegrationEnvironment, ENABLED, DISABLED]
           SecurityGroups:
             - Fn::ImportValue:
                 Fn::Sub: "${SecurityStackName}-ApiSecurityGroupId"
           Subnets:
-            - Fn::ImportValue:
-                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetAId"
-            - Fn::ImportValue:
-                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetBId"
+            - !If
+              - IsIntegrationEnvironment
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-PublicSubnetAId"
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-AppPrivateSubnetAId"
+            - !If
+              - IsIntegrationEnvironment
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-PublicSubnetBId"
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-AppPrivateSubnetBId"
       LoadBalancers:
         - ContainerName: hookrelay-api
           ContainerPort: !Ref ApiContainerPort

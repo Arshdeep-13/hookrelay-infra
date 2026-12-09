@@ -58,8 +58,9 @@ Parameters:
 
   NatGatewayMode:
     Type: String
-    Default: Single
+    Default: None
     AllowedValues:
+      - None
       - Single
       - PerAz
     Description: >
@@ -67,6 +68,11 @@ Parameters:
       PerAz creates one NAT Gateway in each Availability Zone.
 
 Conditions:
+  NatEnabled: !Not
+    - !Equals
+      - !Ref NatGatewayMode
+      - None
+
   UsePerAzNat: !Equals
     - !Ref NatGatewayMode
     - PerAz
@@ -324,6 +330,7 @@ Resources:
 
   NatGatewayEIPA:
     Type: AWS::EC2::EIP
+    Condition: NatEnabled
     DependsOn: InternetGatewayAttachment
     Properties:
       Domain: vpc
@@ -333,6 +340,7 @@ Resources:
 
   NatGatewayA:
     Type: AWS::EC2::NatGateway
+    Condition: NatEnabled
     DependsOn:
       - PublicDefaultRoute
       - PublicSubnetARouteTableAssociation
@@ -378,6 +386,7 @@ Resources:
 
   AppPrivateDefaultRouteA:
     Type: AWS::EC2::Route
+    Condition: NatEnabled
     Properties:
       RouteTableId: !Ref AppPrivateRouteTableA
       DestinationCidrBlock: 0.0.0.0/0
@@ -385,6 +394,7 @@ Resources:
 
   AppPrivateDefaultRouteB:
     Type: AWS::EC2::Route
+    Condition: NatEnabled
     Properties:
       RouteTableId: !Ref AppPrivateRouteTableB
       DestinationCidrBlock: 0.0.0.0/0
@@ -452,6 +462,7 @@ Outputs:
       Name: !Sub "${AWS::StackName}-DbIsolatedSubnetBId"
 
   NatGatewayAId:
+    Condition: NatEnabled
     Description: NAT Gateway in Availability Zone A.
     Value: !Ref NatGatewayA
     Export:

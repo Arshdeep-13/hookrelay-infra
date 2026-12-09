@@ -52,6 +52,11 @@ Parameters:
     Description: Public HTTPS API base URL, without a trailing slash.
     AllowedPattern: "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
 
+Conditions:
+  IsIntegrationEnvironment: !Equals
+    - !Ref Environment
+    - int
+
 Resources:
   ArtifactBucket:
     Type: AWS::S3::Bucket
@@ -440,13 +445,21 @@ Resources:
               Fn::ImportValue:
                 Fn::Sub: "${ECRStackName}-MigrationRepositoryUri"
           - Name: APP_PRIVATE_SUBNET_A
-            Value:
-              Fn::ImportValue:
-                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetAId"
+            Value: !If
+              - IsIntegrationEnvironment
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-PublicSubnetAId"
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-AppPrivateSubnetAId"
           - Name: APP_PRIVATE_SUBNET_B
-            Value:
-              Fn::ImportValue:
-                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetBId"
+            Value: !If
+              - IsIntegrationEnvironment
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-PublicSubnetBId"
+              - Fn::ImportValue:
+                  Fn::Sub: "${NetworkStackName}-AppPrivateSubnetBId"
+          - Name: APP_ASSIGN_PUBLIC_IP
+            Value: !If [IsIntegrationEnvironment, ENABLED, DISABLED]
           - Name: MIGRATION_SECURITY_GROUP
             Value:
               Fn::ImportValue:
@@ -485,7 +498,7 @@ Resources:
                     exit 1
                   fi
                   rm -f "$PARAMETERS_FILE"
-                  RUN_TASK_RESULT="$(aws ecs run-task --cluster "$ECS_CLUSTER_NAME" --launch-type FARGATE --task-definition "$MIGRATION_TASK_FAMILY" --count 1 --started-by hookrelay-migration --network-configuration "awsvpcConfiguration={subnets=[$APP_PRIVATE_SUBNET_A,$APP_PRIVATE_SUBNET_B],securityGroups=[$MIGRATION_SECURITY_GROUP],assignPublicIp=DISABLED}" --output json)"
+                  RUN_TASK_RESULT="$(aws ecs run-task --cluster "$ECS_CLUSTER_NAME" --launch-type FARGATE --task-definition "$MIGRATION_TASK_FAMILY" --count 1 --started-by hookrelay-migration --network-configuration "awsvpcConfiguration={subnets=[$APP_PRIVATE_SUBNET_A,$APP_PRIVATE_SUBNET_B],securityGroups=[$MIGRATION_SECURITY_GROUP],assignPublicIp=$APP_ASSIGN_PUBLIC_IP}" --output json)"
                   TASK_ARN="$(printf '%s' "$RUN_TASK_RESULT" | jq -r '.tasks[0].taskArn // empty')"
                   FAILURES="$(printf '%s' "$RUN_TASK_RESULT" | jq -r '[.failures[]?.reason] | join("; ")')"
                   if [ -z "$TASK_ARN" ]; then

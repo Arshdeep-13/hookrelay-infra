@@ -89,7 +89,7 @@ Infrastructure validation is performed manually before deployment (for example, 
 
 ## Network architecture
 
-The network stack provisions one VPC with two Availability Zones:
+The network stack provisions one VPC with two Availability Zones. `int` uses public Fargate tasks (public IPs) and `NatGatewayMode: None`; database subnets remain isolated:
 
 | Subnet tier | AZ A | AZ B | Purpose |
 |---|---|---|---|

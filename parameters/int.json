@@ -10,5 +10,5 @@
   {"ParameterKey":"AppPrivateSubnetBCidr","ParameterValue":"10.20.11.0/24"},
   {"ParameterKey":"DbIsolatedSubnetACidr","ParameterValue":"10.20.20.0/24"},
   {"ParameterKey":"DbIsolatedSubnetBCidr","ParameterValue":"10.20.21.0/24"},
-  {"ParameterKey":"NatGatewayMode","ParameterValue":"Single"}
+  {"ParameterKey":"NatGatewayMode","ParameterValue":"None"}
 ]
