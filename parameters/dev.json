@@ -1,14 +1,50 @@
 [
-  "ProjectName=hookrelay",
-  "Environment=dev",
-  "AvailabilityZoneA=ap-south-1a",
-  "AvailabilityZoneB=ap-south-1b",
-  "VpcCidr=10.20.0.0/16",
-  "PublicSubnetACidr=10.20.0.0/24",
-  "PublicSubnetBCidr=10.20.1.0/24",
-  "AppPrivateSubnetACidr=10.20.10.0/24",
-  "AppPrivateSubnetBCidr=10.20.11.0/24",
-  "DbIsolatedSubnetACidr=10.20.20.0/24",
-  "DbIsolatedSubnetBCidr=10.20.21.0/24",
-  "NatGatewayMode=Single"
+  {
+    "ParameterKey": "ProjectName",
+    "ParameterValue": "hookrelay"
+  },
+  {
+    "ParameterKey": "Environment",
+    "ParameterValue": "dev"
+  },
+  {
+    "ParameterKey": "AvailabilityZoneA",
+    "ParameterValue": "ap-south-1a"
+  },
+  {
+    "ParameterKey": "AvailabilityZoneB",
+    "ParameterValue": "ap-south-1b"
+  },
+  {
+    "ParameterKey": "VpcCidr",
+    "ParameterValue": "10.20.0.0/16"
+  },
+  {
+    "ParameterKey": "PublicSubnetACidr",
+    "ParameterValue": "10.20.0.0/24"
+  },
+  {
+    "ParameterKey": "PublicSubnetBCidr",
+    "ParameterValue": "10.20.1.0/24"
+  },
+  {
+    "ParameterKey": "AppPrivateSubnetACidr",
+    "ParameterValue": "10.20.10.0/24"
+  },
+  {
+    "ParameterKey": "AppPrivateSubnetBCidr",
+    "ParameterValue": "10.20.11.0/24"
+  },
+  {
+    "ParameterKey": "DbIsolatedSubnetACidr",
+    "ParameterValue": "10.20.20.0/24"
+  },
+  {
+    "ParameterKey": "DbIsolatedSubnetBCidr",
+    "ParameterValue": "10.20.21.0/24"
+  },
+  {
+    "ParameterKey": "NatGatewayMode",
+    "ParameterValue": "Single"
+  }
 ]
