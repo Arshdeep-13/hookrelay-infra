@@ -44,6 +44,9 @@ Parameters:
   WorkerServiceStackName:
     Type: String
     Default: hookrelay-int-worker-service
+  MigrationTaskStackName:
+    Type: String
+    Default: hookrelay-int-migration-task
   SmokeTestUrl:
     Type: String
     Description: Public HTTPS API base URL, without a trailing slash.
@@ -178,12 +181,20 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action:
-                  - ecs:DescribeTaskDefinition
-                  - ecs:RegisterTaskDefinition
-                  - ecs:RunTask
-                  - ecs:DescribeTasks
+                Action: [ecs:RunTask, ecs:DescribeTasks]
                 Resource: "*"
+              - Effect: Allow
+                Action: [cloudformation:DescribeStacks, cloudformation:DescribeStackEvents]
+                Resource: "*"
+              - Effect: Allow
+                Action: cloudformation:UpdateStack
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MigrationTaskStackName}/*"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt CloudFormationExecutionRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
               - Effect: Allow
                 Action: iam:PassRole
                 Resource:
@@ -234,6 +245,8 @@ Resources:
                       Fn::Sub: "${ECSStackName}-ApiTaskRoleArn"
                   - Fn::ImportValue:
                       Fn::Sub: "${ECSStackName}-WorkerTaskRoleArn"
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECSStackName}-MigrationTaskRoleArn"
                 Condition:
                   StringEquals:
                     iam:PassedToService: ecs-tasks.amazonaws.com
@@ -405,6 +418,10 @@ Resources:
             Value:
               Fn::ImportValue:
                 Fn::Sub: "${SecurityStackName}-MigrationSecurityGroupId"
+          - Name: MIGRATION_TASK_STACK_NAME
+            Value: !Ref MigrationTaskStackName
+          - Name: CFN_EXECUTION_ROLE_ARN
+            Value: !GetAtt CloudFormationExecutionRole.Arn
       Source:
         Type: CODEPIPELINE
         BuildSpec: |
@@ -415,16 +432,27 @@ Resources:
                 - |
                   set -euo pipefail
                   test -n "$IMAGE_TAG"
-                  aws ecs describe-task-definition --task-definition "$MIGRATION_TASK_FAMILY" --query taskDefinition --output json > current-task-definition.json
-                  jq --arg image "$MIGRATION_REPOSITORY_URI:$IMAGE_TAG" '
-                    .containerDefinitions |= map(
-                      if .name == "hookrelay-migration" then .image = $image else . end
-                    )
-                    | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy,.deregisteredAt)
-                  ' current-task-definition.json > register-task-definition.json
-                  TASK_DEFINITION_ARN="$(aws ecs register-task-definition --cli-input-json file://register-task-definition.json --query taskDefinition.taskDefinitionArn --output text)"
-                  echo "Registered migration task definition: $TASK_DEFINITION_ARN"
-                  RUN_TASK_RESULT="$(aws ecs run-task                     --cluster "$ECS_CLUSTER_NAME"                     --launch-type FARGATE                     --task-definition "$TASK_DEFINITION_ARN"                     --count 1                     --started-by hookrelay-migration                     --network-configuration "awsvpcConfiguration={subnets=[$APP_PRIVATE_SUBNET_A,$APP_PRIVATE_SUBNET_B],securityGroups=[$MIGRATION_SECURITY_GROUP],assignPublicIp=DISABLED}"                     --output json)"
+                  PARAMETERS_FILE="$(mktemp)"
+                  aws cloudformation describe-stacks --stack-name "$MIGRATION_TASK_STACK_NAME" --query 'Stacks[0].Parameters' --output json |
+                    jq --arg image "$IMAGE_TAG" '
+                      map(
+                        if .ParameterKey == "MigrationImageTag"
+                        then {ParameterKey: .ParameterKey, ParameterValue: $image}
+                        else {ParameterKey: .ParameterKey, UsePreviousValue: true}
+                        end
+                      )
+                    ' > "$PARAMETERS_FILE"
+                  if UPDATE_OUTPUT="$(aws cloudformation update-stack --stack-name "$MIGRATION_TASK_STACK_NAME" --use-previous-template --parameters "file://$PARAMETERS_FILE" --role-arn "$CFN_EXECUTION_ROLE_ARN" --capabilities CAPABILITY_NAMED_IAM 2>&1)"; then
+                    echo "$UPDATE_OUTPUT"
+                    aws cloudformation wait stack-update-complete --stack-name "$MIGRATION_TASK_STACK_NAME"
+                  elif printf '%s' "$UPDATE_OUTPUT" | grep -q "No updates are to be performed"; then
+                    echo "Migration task definition already references $IMAGE_TAG."
+                  else
+                    printf '%s\\n' "$UPDATE_OUTPUT"
+                    exit 1
+                  fi
+                  rm -f "$PARAMETERS_FILE"
+                  RUN_TASK_RESULT="$(aws ecs run-task --cluster "$ECS_CLUSTER_NAME" --launch-type FARGATE --task-definition "$MIGRATION_TASK_FAMILY" --count 1 --started-by hookrelay-migration --network-configuration "awsvpcConfiguration={subnets=[$APP_PRIVATE_SUBNET_A,$APP_PRIVATE_SUBNET_B],securityGroups=[$MIGRATION_SECURITY_GROUP],assignPublicIp=DISABLED}" --output json)"
                   TASK_ARN="$(printf '%s' "$RUN_TASK_RESULT" | jq -r '.tasks[0].taskArn // empty')"
                   FAILURES="$(printf '%s' "$RUN_TASK_RESULT" | jq -r '[.failures[]?.reason] | join("; ")')"
                   if [ -z "$TASK_ARN" ]; then

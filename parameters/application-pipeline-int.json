@@ -10,5 +10,6 @@
   {"ParameterKey":"ECRStackName","ParameterValue":"hookrelay-int-ecr"},
   {"ParameterKey":"ApiServiceStackName","ParameterValue":"hookrelay-int-api-service"},
   {"ParameterKey":"WorkerServiceStackName","ParameterValue":"hookrelay-int-worker-service"},
+  {"ParameterKey":"MigrationTaskStackName","ParameterValue":"hookrelay-int-migration-task"},
   {"ParameterKey":"SmokeTestUrl","ParameterValue":"https://REPLACE_WITH_API_DOMAIN"}
 ]
