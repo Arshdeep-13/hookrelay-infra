@@ -4,5 +4,5 @@
   {"ParameterKey":"ECSStackName","ParameterValue":"hookrelay-int-ecs"},
   {"ParameterKey":"ECRStackName","ParameterValue":"hookrelay-int-ecr"},
   {"ParameterKey":"MigrationImageTag","ParameterValue":"git-0000000"},
-  {"ParameterKey":"MigrationRuntimeSecretArn","ParameterValue":"REPLACE_WITH_MIGRATION_RUNTIME_SECRET_ARN"}
+  {"ParameterKey":"MigrationRuntimeSecretArn","ParameterValue":"arn:aws:secretsmanager:ap-south-1:583880311901:secret:hookrelay/int/migration-U6faMm"}
 ]
