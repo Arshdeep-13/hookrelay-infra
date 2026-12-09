@@ -366,7 +366,7 @@ Resources:
                 Fn::Sub: "${ECRStackName}-MigrationRepositoryUri"
       Source:
         Type: CODEPIPELINE
-        BuildSpec: !Sub |
+        BuildSpec: |
           version: 0.2
           env:
             exported-variables:
@@ -663,7 +663,7 @@ Resources:
               RunOrder: 1
               Configuration:
                 ProjectName: !Ref MigrationProject
-                EnvironmentVariables: !Sub '[{"name":"IMAGE_TAG","value":"#{BuildVariables.IMAGE_TAG}","type":"PLAINTEXT"}]'
+                EnvironmentVariables: '[{"name":"IMAGE_TAG","value":"#{BuildVariables.IMAGE_TAG}","type":"PLAINTEXT"}]'
               InputArtifacts:
                 - Name: BuildArtifact
               OutputArtifacts: []
@@ -678,7 +678,7 @@ Resources:
               RunOrder: 1
               Configuration:
                 ProjectName: !Ref DeployProject
-                EnvironmentVariables: !Sub '[{"name":"IMAGE_TAG","value":"#{BuildVariables.IMAGE_TAG}","type":"PLAINTEXT"}]'
+                EnvironmentVariables: '[{"name":"IMAGE_TAG","value":"#{BuildVariables.IMAGE_TAG}","type":"PLAINTEXT"}]'
               InputArtifacts:
                 - Name: BuildArtifact
               OutputArtifacts: []
