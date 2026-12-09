@@ -24,6 +24,7 @@ cloudformation/
   api-service.yaml
   worker-service.yaml
   migration-task.yaml
+  application-pipeline.yaml
 
 parameters/
   int.json
@@ -35,6 +36,7 @@ parameters/
   api-service-int.json
   worker-service-int.json
   migration-task-int.json
+  application-pipeline-int.json
 ```
 
 ## Infrastructure stack dependencies
@@ -50,10 +52,36 @@ Create or update stacks in this dependency order:
 7. **Migration task** — one-off Fargate task definition; it does not create a continuously running service.
 8. **API service** — ECS-native blue/green deployment using the ALB target groups and production listener rule.
 9. **Worker service** — ECS rolling deployment; no load balancer is required.
+10. **Application pipeline** — CodePipeline, CodeBuild projects, artifact bucket and scoped IAM roles.
 
 The API and worker services default to desired count zero to avoid starting Fargate tasks unintentionally. Set the desired count explicitly when launching the application.
 
-The ALB template requires a valid ACM certificate ARN in `ap-south-1`. The runtime-secret ARN placeholders in parameter files must be replaced with actual Secrets Manager ARNs before deployment. Placeholder parameter values are intentionally invalid so they cannot be deployed accidentally.
+The ALB template requires a valid ACM certificate ARN in `ap-south-1`. The runtime-secret ARN placeholders in parameter files must be replaced with actual Secrets Manager ARNs before deployment. The application pipeline also requires an active GitHub CodeConnections ARN and a public HTTPS API URL for smoke tests. Placeholder parameter values are intentionally invalid so they cannot be deployed accidentally.
+
+
+## Application delivery pipeline
+
+The application pipeline watches the configured branch of `Arshdeep-13/hookrelay-backend`. A push to that branch runs these stages:
+
+1. **Source** — retrieves the backend commit through an AWS CodeConnections GitHub connection.
+2. **Build** — runs `go test ./...`, builds the API, worker and migration Docker targets, and pushes immutable `git-<12-character-commit>` tags to ECR.
+3. **Migration** — updates the migration task-definition stack through CloudFormation, launches one Fargate task in private subnets, and waits for its container exit code. A non-zero exit stops the pipeline.
+4. **Deploy** — updates the existing API and worker CloudFormation stacks while retaining their other parameter values. The API service uses ECS-native blue/green deployment; the worker uses ECS rolling deployment.
+5. **Smoke test** — calls `GET /api/v1/healthz` over the configured public HTTPS API URL.
+
+Service stack updates are performed through CloudFormation rather than directly changing ECS services. This keeps deployed image tags represented in CloudFormation and avoids persistent stack drift.
+
+Migrations must follow an expand-and-contract approach so old and new application revisions can safely overlap. The pipeline never automatically rolls back database migrations.
+
+### GitHub connection prerequisite
+
+Create an AWS CodeConnections connection for GitHub in `ap-south-1`, authorize the AWS Connector GitHub App, and grant it access to the private `hookrelay-backend` repository. The connection must reach the `AVAILABLE` state. Supply its ARN as `CodeStarConnectionArn` when deploying the application pipeline stack.
+
+Configure DNS and the ACM certificate before providing `SmokeTestUrl`.
+
+### Pipeline stack deployment
+
+The pipeline stack depends on the network, security, ECR, ECS foundation, migration task, API service and worker service stacks. It does not create or start Fargate tasks by itself. CodeBuild projects and the pipeline are persistent control-plane resources and can incur CloudWatch Logs, S3 storage and build-minute charges when used.
 
 ## Network architecture
 
