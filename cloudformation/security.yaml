@@ -1,0 +1,276 @@
+
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >
+  HookRelay security foundation.
+  Creates security groups for ALB, API, worker,
+  and PostgreSQL database.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: hookrelay
+
+  Environment:
+    Type: String
+    Default: int
+    AllowedValues:
+      - int
+      - uat
+      - prod
+
+  NetworkStackName:
+    Type: String
+    Default: hookrelay-int-network
+    Description: CloudFormation stack exporting the VPC ID.
+
+  ApiContainerPort:
+    Type: Number
+    Default: 8080
+    MinValue: 1
+    MaxValue: 65535
+
+  DatabasePort:
+    Type: Number
+    Default: 5432
+    MinValue: 1
+    MaxValue: 65535
+
+Resources:
+
+  # --------------------------------------------------
+  # ALB Security Group
+  # --------------------------------------------------
+
+  AlbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Public HTTPS entry point for HookRelay.
+      VpcId:
+        Fn::ImportValue:
+          Fn::Sub: "${NetworkStackName}-VpcId"
+
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: Allow HTTP traffic.
+
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: Allow HTTPS traffic.
+
+      # Remove the default unrestricted egress rule.
+      # The actual egress rule is declared separately.
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+          Description: Restrict default outbound traffic.
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-alb-sg"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  # --------------------------------------------------
+  # API Security Group
+  # --------------------------------------------------
+
+  ApiSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Private security group for HookRelay API.
+      VpcId:
+        Fn::ImportValue:
+          Fn::Sub: "${NetworkStackName}-VpcId"
+
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+          Description: Restrict default outbound traffic.
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-api-sg"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  # --------------------------------------------------
+  # Worker Security Group
+  # --------------------------------------------------
+
+  WorkerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Private security group for HookRelay worker.
+      VpcId:
+        Fn::ImportValue:
+          Fn::Sub: "${NetworkStackName}-VpcId"
+
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+          Description: Restrict default outbound traffic.
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-worker-sg"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  # --------------------------------------------------
+  # Database Security Group
+  # --------------------------------------------------
+
+  DatabaseSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Private PostgreSQL access for HookRelay.
+      VpcId:
+        Fn::ImportValue:
+          Fn::Sub: "${NetworkStackName}-VpcId"
+
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+          Description: Restrict default outbound traffic.
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-database-sg"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  # --------------------------------------------------
+  # ALB -> API
+  # --------------------------------------------------
+
+  AlbToApiIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ApiSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref ApiContainerPort
+      ToPort: !Ref ApiContainerPort
+      SourceSecurityGroupId: !Ref AlbSecurityGroup
+      Description: Allow traffic from ALB to API.
+
+  AlbToApiEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref AlbSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref ApiContainerPort
+      ToPort: !Ref ApiContainerPort
+      DestinationSecurityGroupId: !Ref ApiSecurityGroup
+      Description: Allow ALB traffic to API targets.
+
+  # --------------------------------------------------
+  # API -> Database
+  # --------------------------------------------------
+
+  ApiToDatabaseEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref ApiSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      DestinationSecurityGroupId: !Ref DatabaseSecurityGroup
+      Description: Allow API to connect to PostgreSQL.
+
+  DatabaseFromApiIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DatabaseSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      SourceSecurityGroupId: !Ref ApiSecurityGroup
+      Description: Allow PostgreSQL connections from API.
+
+  ApiHttpsEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref ApiSecurityGroup
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: 0.0.0.0/0
+      Description: Allow HTTPS access to AWS services.
+
+  # --------------------------------------------------
+  # Worker -> Database
+  # --------------------------------------------------
+
+  WorkerToDatabaseEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref WorkerSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      DestinationSecurityGroupId: !Ref DatabaseSecurityGroup
+      Description: Allow worker to connect to PostgreSQL.
+
+  DatabaseFromWorkerIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DatabaseSecurityGroup
+      IpProtocol: tcp
+      FromPort: !Ref DatabasePort
+      ToPort: !Ref DatabasePort
+      SourceSecurityGroupId: !Ref WorkerSecurityGroup
+      Description: Allow PostgreSQL connections from worker.
+
+  # --------------------------------------------------
+  # Worker -> Customer Webhook Endpoints
+  # --------------------------------------------------
+
+  WorkerHttpsEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref WorkerSecurityGroup
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: 0.0.0.0/0
+      Description: Allow HTTPS webhook delivery.
+
+Outputs:
+
+  AlbSecurityGroupId:
+    Description: Security group for public ALB.
+    Value: !Ref AlbSecurityGroup
+    Export:
+      Name: !Sub "${AWS::StackName}-AlbSecurityGroupId"
+
+  ApiSecurityGroupId:
+    Description: Security group for API tasks.
+    Value: !Ref ApiSecurityGroup
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiSecurityGroupId"
+
+  WorkerSecurityGroupId:
+    Description: Security group for worker tasks.
+    Value: !Ref WorkerSecurityGroup
+    Export:
+      Name: !Sub "${AWS::StackName}-WorkerSecurityGroupId"
+
+  DatabaseSecurityGroupId:
+    Description: Security group for PostgreSQL.
+    Value: !Ref DatabaseSecurityGroup
+    Export:
+      Name: !Sub "${AWS::StackName}-DatabaseSecurityGroupId"

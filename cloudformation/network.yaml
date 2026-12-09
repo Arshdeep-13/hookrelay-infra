@@ -14,10 +14,10 @@ Parameters:
 
   Environment:
     Type: String
-    Default: dev
+    Default: int
     AllowedValues:
-      - dev
-      - staging
+      - int
+      - uat
       - prod
 
   AvailabilityZoneA:
