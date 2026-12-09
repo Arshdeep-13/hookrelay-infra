@@ -1,4 +1,3 @@
-
 AWSTemplateFormatVersion: "2010-09-09"
 
 Description: >
@@ -37,7 +36,6 @@ Parameters:
     MaxValue: 65535
 
 Resources:
-
   # --------------------------------------------------
   # ALB Security Group
   # --------------------------------------------------
@@ -125,6 +123,33 @@ Resources:
           Value: !Sub "${ProjectName}-${Environment}-worker-sg"
         - Key: Project
           Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  # --------------------------------------------------
+  # Migration Security Group
+  # --------------------------------------------------
+
+  MigrationSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Private security group for HookRelay migration tasks.
+      VpcId:
+        Fn::ImportValue:
+          Fn::Sub: "${NetworkStackName}-VpcId"
+
+      SecurityGroupEgress:
+        - IpProtocol: "-1"
+          CidrIp: 127.0.0.1/32
+          Description: Restrict default outbound traffic.
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-migration-sg"
+
+        - Key: Project
+          Value: !Ref ProjectName
+
         - Key: Environment
           Value: !Ref Environment
 
@@ -249,8 +274,41 @@ Resources:
       CidrIp: 0.0.0.0/0
       Description: Allow HTTPS webhook delivery.
 
-Outputs:
+  # --------------------------------------------------
+  # Migration -> Database
+  # --------------------------------------------------
 
+  MigrationToDatabaseEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref MigrationSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      DestinationSecurityGroupId: !Ref DatabaseSecurityGroup
+      Description: Allow migration tasks to connect to PostgreSQL.
+
+  MigrationHttpsEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref MigrationSecurityGroup
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: 0.0.0.0/0
+      Description: Allow HTTPS access to AWS services.
+
+  DatabaseFromMigrationIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DatabaseSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref MigrationSecurityGroup
+      Description: Allow PostgreSQL connections from migration tasks.
+
+Outputs:
   AlbSecurityGroupId:
     Description: Security group for public ALB.
     Value: !Ref AlbSecurityGroup
@@ -274,3 +332,9 @@ Outputs:
     Value: !Ref DatabaseSecurityGroup
     Export:
       Name: !Sub "${AWS::StackName}-DatabaseSecurityGroupId"
+
+  MigrationSecurityGroupId:
+    Description: Security group for migration tasks.
+    Value: !Ref MigrationSecurityGroup
+    Export:
+      Name: !Sub "${AWS::StackName}-MigrationSecurityGroupId"
