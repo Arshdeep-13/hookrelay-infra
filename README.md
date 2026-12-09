@@ -37,10 +37,6 @@ parameters/
   worker-service-int.json
   migration-task-int.json
   application-pipeline-int.json
-
-.github/
-  workflows/
-    validate-infra.yml
 ```
 
 ## Infrastructure stack dependencies

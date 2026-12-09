@@ -64,8 +64,8 @@ Parameters:
       - Single
       - PerAz
     Description: >
-      Single creates one NAT Gateway for both application subnets.
-      PerAz creates one NAT Gateway in each Availability Zone.
+      None creates no NAT Gateway. Single creates one NAT Gateway for both
+      application subnets. PerAz creates one NAT Gateway in each Availability Zone.
 
 Conditions:
   NatEnabled: !Not
@@ -325,7 +325,7 @@ Resources:
       GatewayId: !Ref InternetGateway
 
   # --------------------------------------------------
-  # NAT Gateway A - Always Created
+  # NAT Gateway A - Created when NAT is enabled
   # --------------------------------------------------
 
   NatGatewayEIPA:
