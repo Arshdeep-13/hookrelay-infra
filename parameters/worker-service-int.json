@@ -6,6 +6,6 @@
   {"ParameterKey":"ECSStackName","ParameterValue":"hookrelay-int-ecs"},
   {"ParameterKey":"ECRStackName","ParameterValue":"hookrelay-int-ecr"},
   {"ParameterKey":"WorkerImageTag","ParameterValue":"git-0000000"},
-  {"ParameterKey":"WorkerRuntimeSecretArn","ParameterValue":"REPLACE_WITH_WORKER_RUNTIME_SECRET_ARN"},
+  {"ParameterKey":"WorkerRuntimeSecretArn","ParameterValue":"arn:aws:secretsmanager:ap-south-1:583880311901:secret:hookrelay/int/worker-BYA7k4"},
   {"ParameterKey":"WorkerDesiredCount","ParameterValue":"0"}
 ]
