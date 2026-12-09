@@ -1,0 +1,717 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >
+  HookRelay application CI/CD pipeline.
+  Builds and pushes immutable images, runs migrations, updates the
+  API and worker CloudFormation stacks, and performs a health check.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: hookrelay
+    AllowedPattern: "^[a-z][a-z0-9-]{1,22}$"
+  Environment:
+    Type: String
+    Default: int
+    AllowedValues: [int, uat, prod]
+  BackendRepositoryFullName:
+    Type: String
+    Default: Arshdeep-13/hookrelay-backend
+    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+  BackendBranchName:
+    Type: String
+    Default: int
+    AllowedPattern: "^[A-Za-z0-9._/-]+$"
+  CodeStarConnectionArn:
+    Type: String
+    Description: Active AWS CodeConnections GitHub connection ARN.
+    AllowedPattern: "^arn:[^:]+:codestar-connections:[^:]+:[0-9]{12}:connection/.+$"
+  NetworkStackName:
+    Type: String
+    Default: hookrelay-int-network
+  SecurityStackName:
+    Type: String
+    Default: hookrelay-int-security
+  ECSStackName:
+    Type: String
+    Default: hookrelay-int-ecs
+  ECRStackName:
+    Type: String
+    Default: hookrelay-int-ecr
+  ApiServiceStackName:
+    Type: String
+    Default: hookrelay-int-api-service
+  WorkerServiceStackName:
+    Type: String
+    Default: hookrelay-int-worker-service
+  MigrationTaskStackName:
+    Type: String
+    Default: hookrelay-int-migration-task
+  SmokeTestUrl:
+    Type: String
+    Description: Public HTTPS API base URL, without a trailing slash.
+    AllowedPattern: "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
+
+Resources:
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketName: !Sub "${ProjectName}-${Environment}-pipeline-artifacts-${AWS::AccountId}-${AWS::Region}"
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireOldPipelineArtifacts
+            Status: Enabled
+            ExpirationInDays: 90
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+  PipelineLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/codebuild/${ProjectName}/${Environment}/application-pipeline"
+      RetentionInDays: 14
+
+  CodePipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${Environment}-application-pipeline"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codepipeline.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: PipelineArtifactsAndBuilds
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: codestar-connections:UseConnection
+                Resource: !Ref CodeStarConnectionArn
+              - Effect: Allow
+                Action: [s3:GetBucketVersioning, s3:GetBucketAcl, s3:GetBucketLocation, s3:ListBucket]
+                Resource: !GetAtt ArtifactBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectAcl]
+                Resource: !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action: [codebuild:StartBuild, codebuild:BatchGetBuilds]
+                Resource:
+                  - !GetAtt BuildAndPushProject.Arn
+                  - !GetAtt MigrationProject.Arn
+                  - !GetAtt DeployProject.Arn
+                  - !GetAtt SmokeTestProject.Arn
+
+  BuildAndPushRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${Environment}-build-push"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: BuildImagesAndArtifacts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:CompleteLayerUpload
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                  - ecr:BatchGetImage
+                  - ecr:DescribeImages
+                Resource:
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECRStackName}-ApiRepositoryArn"
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECRStackName}-WorkerRepositoryArn"
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECRStackName}-MigrationRepositoryArn"
+              - Effect: Allow
+                Action: [s3:GetBucketAcl, s3:GetBucketLocation, s3:GetBucketVersioning, s3:ListBucket]
+                Resource: !GetAtt ArtifactBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectAcl, s3:AbortMultipartUpload]
+                Resource: !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${PipelineLogGroup.Arn}:*"
+
+  MigrationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${Environment}-migration-runner"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: RunOneOffMigrationTask
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${ProjectName}-${Environment}-migration:*"
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECSStackName}-ECSClusterArn"
+                Condition:
+                  ArnEquals:
+                    ecs:cluster:
+                      Fn::ImportValue:
+                        Fn::Sub: "${ECSStackName}-ECSClusterArn"
+              - Effect: Allow
+                Action: ecs:DescribeTasks
+                Resource: "*"
+              - Effect: Allow
+                Action: [cloudformation:DescribeStacks, cloudformation:DescribeStackEvents]
+                Resource: "*"
+              - Effect: Allow
+                Action: cloudformation:UpdateStack
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${MigrationTaskStackName}/*"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt CloudFormationExecutionRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECSStackName}-TaskExecutionRoleArn"
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECSStackName}-MigrationTaskRoleArn"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+              - Effect: Allow
+                Action: [s3:GetBucketAcl, s3:GetBucketLocation, s3:GetBucketVersioning, s3:ListBucket]
+                Resource: !GetAtt ArtifactBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectAcl, s3:AbortMultipartUpload]
+                Resource: !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${PipelineLogGroup.Arn}:*"
+
+  CloudFormationExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${Environment}-service-stack-execution"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: UpdateEcsServicesAndTaskDefinitions
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecs:RegisterTaskDefinition
+                  - ecs:DeregisterTaskDefinition
+                  - ecs:DescribeTaskDefinition
+                  - ecs:UpdateService
+                  - ecs:DescribeServices
+                  - ecs:TagResource
+                Resource: "*"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECSStackName}-TaskExecutionRoleArn"
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECSStackName}-ApiTaskRoleArn"
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECSStackName}-WorkerTaskRoleArn"
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECSStackName}-MigrationTaskRoleArn"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${Environment}-service-deployer"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: UpdateServiceCloudFormationStacks
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [cloudformation:DescribeStacks, cloudformation:DescribeStackEvents]
+                Resource: "*"
+              - Effect: Allow
+                Action: cloudformation:UpdateStack
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${ApiServiceStackName}/*"
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${WorkerServiceStackName}/*"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt CloudFormationExecutionRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              - Effect: Allow
+                Action: [s3:GetBucketAcl, s3:GetBucketLocation, s3:GetBucketVersioning, s3:ListBucket]
+                Resource: !GetAtt ArtifactBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectAcl, s3:AbortMultipartUpload]
+                Resource: !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${PipelineLogGroup.Arn}:*"
+
+  SmokeTestRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${Environment}-smoke-test"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: SmokeTestLogsAndArtifacts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetBucketAcl, s3:GetBucketLocation, s3:GetBucketVersioning, s3:ListBucket]
+                Resource: !GetAtt ArtifactBucket.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:PutObjectAcl, s3:AbortMultipartUpload]
+                Resource: !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub "${PipelineLogGroup.Arn}:*"
+
+  BuildAndPushProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectName}-${Environment}-build-push"
+      ServiceRole: !GetAtt BuildAndPushRole.Arn
+      TimeoutInMinutes: 45
+      QueuedTimeoutInMinutes: 60
+      Artifacts:
+        Type: CODEPIPELINE
+      Cache:
+        Type: NO_CACHE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - Name: API_REPOSITORY_URI
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: "${ECRStackName}-ApiRepositoryUri"
+          - Name: WORKER_REPOSITORY_URI
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: "${ECRStackName}-WorkerRepositoryUri"
+          - Name: MIGRATION_REPOSITORY_URI
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: "${ECRStackName}-MigrationRepositoryUri"
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: !Sub |
+          version: 0.2
+          env:
+            exported-variables:
+              - IMAGE_TAG
+          phases:
+            pre_build:
+              commands:
+                - |
+                  set -euo pipefail
+                  IMAGE_TAG="git-$(printf '%s' "$CODEBUILD_RESOLVED_SOURCE_VERSION" | cut -c1-12)"
+                  export IMAGE_TAG
+                  echo "Building immutable images: $IMAGE_TAG"
+                  aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$(printf '%s' "$API_REPOSITORY_URI" | cut -d/ -f1)"
+            build:
+              commands:
+                - |
+                  set -euo pipefail
+                  docker run --rm -v "$CODEBUILD_SRC_DIR:/src" -w /src golang:1.26-alpine go test ./...
+                  docker build --platform linux/amd64 --target api -t "$API_REPOSITORY_URI:$IMAGE_TAG" .
+                  docker build --platform linux/amd64 --target worker -t "$WORKER_REPOSITORY_URI:$IMAGE_TAG" .
+                  docker build --platform linux/amd64 --target migration -t "$MIGRATION_REPOSITORY_URI:$IMAGE_TAG" .
+            post_build:
+              commands:
+                - |
+                  set -euo pipefail
+                  push_if_missing() {
+                    IMAGE_URI="$1"
+                    REPOSITORY_NAME="$(printf '%s' "$IMAGE_URI" | cut -d/ -f2- | cut -d: -f1)"
+                    if aws ecr describe-images --repository-name "$REPOSITORY_NAME" --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
+                      echo "Image already exists; immutable tag is reused: $IMAGE_URI"
+                    else
+                      docker push "$IMAGE_URI"
+                    fi
+                  }
+                  push_if_missing "$API_REPOSITORY_URI:$IMAGE_TAG"
+                  push_if_missing "$WORKER_REPOSITORY_URI:$IMAGE_TAG"
+                  push_if_missing "$MIGRATION_REPOSITORY_URI:$IMAGE_TAG"
+                  printf '{"imageTag":"%s","commit":"%s"}\n' "$IMAGE_TAG" "$CODEBUILD_RESOLVED_SOURCE_VERSION" > build-metadata.json
+          artifacts:
+            files:
+              - build-metadata.json
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref PipelineLogGroup
+          StreamName: build-push
+
+  MigrationProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectName}-${Environment}-run-migration"
+      ServiceRole: !GetAtt MigrationRole.Arn
+      TimeoutInMinutes: 30
+      QueuedTimeoutInMinutes: 60
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: false
+        EnvironmentVariables:
+          - Name: ECS_CLUSTER_NAME
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: "${ECSStackName}-ECSClusterName"
+          - Name: MIGRATION_TASK_FAMILY
+            Value: !Sub "${ProjectName}-${Environment}-migration"
+          - Name: MIGRATION_REPOSITORY_URI
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: "${ECRStackName}-MigrationRepositoryUri"
+          - Name: APP_PRIVATE_SUBNET_A
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetAId"
+          - Name: APP_PRIVATE_SUBNET_B
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: "${NetworkStackName}-AppPrivateSubnetBId"
+          - Name: MIGRATION_SECURITY_GROUP
+            Value:
+              Fn::ImportValue:
+                Fn::Sub: "${SecurityStackName}-MigrationSecurityGroupId"
+          - Name: MIGRATION_TASK_STACK_NAME
+            Value: !Ref MigrationTaskStackName
+          - Name: CFN_EXECUTION_ROLE_ARN
+            Value: !GetAtt CloudFormationExecutionRole.Arn
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - |
+                  set -euo pipefail
+                  test -n "$IMAGE_TAG"
+                  PARAMETERS_FILE="$(mktemp)"
+                  aws cloudformation describe-stacks --stack-name "$MIGRATION_TASK_STACK_NAME" --query 'Stacks[0].Parameters' --output json |
+                    jq --arg image "$IMAGE_TAG" '
+                      map(
+                        if .ParameterKey == "MigrationImageTag"
+                        then {ParameterKey: .ParameterKey, ParameterValue: $image}
+                        else {ParameterKey: .ParameterKey, UsePreviousValue: true}
+                        end
+                      )
+                    ' > "$PARAMETERS_FILE"
+                  if UPDATE_OUTPUT="$(aws cloudformation update-stack --stack-name "$MIGRATION_TASK_STACK_NAME" --use-previous-template --parameters "file://$PARAMETERS_FILE" --role-arn "$CFN_EXECUTION_ROLE_ARN" --capabilities CAPABILITY_NAMED_IAM 2>&1)"; then
+                    echo "$UPDATE_OUTPUT"
+                    aws cloudformation wait stack-update-complete --stack-name "$MIGRATION_TASK_STACK_NAME"
+                  elif printf '%s' "$UPDATE_OUTPUT" | grep -q "No updates are to be performed"; then
+                    echo "Migration task definition already references $IMAGE_TAG."
+                  else
+                    printf '%s\\n' "$UPDATE_OUTPUT"
+                    exit 1
+                  fi
+                  rm -f "$PARAMETERS_FILE"
+                  RUN_TASK_RESULT="$(aws ecs run-task --cluster "$ECS_CLUSTER_NAME" --launch-type FARGATE --task-definition "$MIGRATION_TASK_FAMILY" --count 1 --started-by hookrelay-migration --network-configuration "awsvpcConfiguration={subnets=[$APP_PRIVATE_SUBNET_A,$APP_PRIVATE_SUBNET_B],securityGroups=[$MIGRATION_SECURITY_GROUP],assignPublicIp=DISABLED}" --output json)"
+                  TASK_ARN="$(printf '%s' "$RUN_TASK_RESULT" | jq -r '.tasks[0].taskArn // empty')"
+                  FAILURES="$(printf '%s' "$RUN_TASK_RESULT" | jq -r '[.failures[]?.reason] | join("; ")')"
+                  if [ -z "$TASK_ARN" ]; then
+                    echo "ECS failed to start migration task: $FAILURES"
+                    exit 1
+                  fi
+                  echo "Started migration task: $TASK_ARN"
+                  aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER_NAME" --tasks "$TASK_ARN"
+                  TASK_DETAILS="$(aws ecs describe-tasks --cluster "$ECS_CLUSTER_NAME" --tasks "$TASK_ARN" --output json)"
+                  EXIT_CODE="$(printf '%s' "$TASK_DETAILS" | jq -r '.tasks[0].containers[] | select(.name == "hookrelay-migration") | .exitCode // empty')"
+                  STOPPED_REASON="$(printf '%s' "$TASK_DETAILS" | jq -r '.tasks[0].stoppedReason // "No stopped reason returned"')"
+                  if [ "$EXIT_CODE" != "0" ]; then
+                    echo "Migration task failed. Exit code: ${EXIT_CODE:-missing}. Reason: $STOPPED_REASON"
+                    exit 1
+                  fi
+                  echo "Database migrations completed successfully."
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref PipelineLogGroup
+          StreamName: migration
+
+  DeployProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectName}-${Environment}-deploy-services"
+      ServiceRole: !GetAtt DeployRole.Arn
+      TimeoutInMinutes: 60
+      QueuedTimeoutInMinutes: 60
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: false
+        EnvironmentVariables:
+          - Name: API_STACK_NAME
+            Value: !Ref ApiServiceStackName
+          - Name: WORKER_STACK_NAME
+            Value: !Ref WorkerServiceStackName
+          - Name: CFN_EXECUTION_ROLE_ARN
+            Value: !GetAtt CloudFormationExecutionRole.Arn
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - |
+                  set -euo pipefail
+                  test -n "$IMAGE_TAG"
+                  update_stack_image() {
+                    STACK_NAME="$1"
+                    IMAGE_PARAMETER="$2"
+                    PARAMETERS_FILE="$(mktemp)"
+                    aws cloudformation describe-stacks --stack-name "$STACK_NAME" --query 'Stacks[0].Parameters' --output json |
+                      jq --arg parameter "$IMAGE_PARAMETER" --arg image "$IMAGE_TAG" '
+                        map(
+                          if .ParameterKey == $parameter
+                          then {ParameterKey: .ParameterKey, ParameterValue: $image}
+                          else {ParameterKey: .ParameterKey, UsePreviousValue: true}
+                          end
+                        )
+                      ' > "$PARAMETERS_FILE"
+                    if UPDATE_OUTPUT="$(aws cloudformation update-stack                       --stack-name "$STACK_NAME"                       --use-previous-template                       --parameters "file://$PARAMETERS_FILE"                       --role-arn "$CFN_EXECUTION_ROLE_ARN"                       --capabilities CAPABILITY_NAMED_IAM 2>&1)"; then
+                      echo "$UPDATE_OUTPUT"
+                      aws cloudformation wait stack-update-complete --stack-name "$STACK_NAME"
+                    elif printf '%s' "$UPDATE_OUTPUT" | grep -q "No updates are to be performed"; then
+                      echo "No CloudFormation changes required for $STACK_NAME."
+                    else
+                      printf '%s\n' "$UPDATE_OUTPUT"
+                      return 1
+                    fi
+                    rm -f "$PARAMETERS_FILE"
+                  }
+                  update_stack_image "$API_STACK_NAME" ApiImageTag
+                  update_stack_image "$WORKER_STACK_NAME" WorkerImageTag
+                  echo "API blue/green and worker rolling deployments completed."
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref PipelineLogGroup
+          StreamName: deploy
+
+  SmokeTestProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectName}-${Environment}-smoke-test"
+      ServiceRole: !GetAtt SmokeTestRole.Arn
+      TimeoutInMinutes: 20
+      QueuedTimeoutInMinutes: 60
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+        PrivilegedMode: false
+        EnvironmentVariables:
+          - Name: SMOKE_TEST_URL
+            Value: !Ref SmokeTestUrl
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - |
+                  set -euo pipefail
+                  echo "Checking API health endpoint."
+                  curl --fail --silent --show-error                     --connect-timeout 5                     --max-time 20                     --retry 12                     --retry-delay 5                     --retry-all-errors                     "$SMOKE_TEST_URL/api/v1/healthz"
+                  echo
+                  echo "API smoke test passed."
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref PipelineLogGroup
+          StreamName: smoke-test
+
+  ApplicationPipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      Name: !Sub "${ProjectName}-${Environment}-application"
+      PipelineType: V2
+      ExecutionMode: QUEUED
+      RoleArn: !GetAtt CodePipelineRole.Arn
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucket
+      Stages:
+        - Name: Source
+          Actions:
+            - Name: BackendSource
+              ActionTypeId:
+                Category: Source
+                Owner: AWS
+                Provider: CodeStarSourceConnection
+                Version: "1"
+              RunOrder: 1
+              Configuration:
+                ConnectionArn: !Ref CodeStarConnectionArn
+                FullRepositoryId: !Ref BackendRepositoryFullName
+                BranchName: !Ref BackendBranchName
+                DetectChanges: "true"
+                OutputArtifactFormat: CODE_ZIP
+              OutputArtifacts:
+                - Name: BackendSource
+        - Name: Build
+          Actions:
+            - Name: BuildAndPushImages
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              RunOrder: 1
+              Namespace: BuildVariables
+              Configuration:
+                ProjectName: !Ref BuildAndPushProject
+              InputArtifacts:
+                - Name: BackendSource
+              OutputArtifacts:
+                - Name: BuildArtifact
+        - Name: Migration
+          Actions:
+            - Name: RunDatabaseMigrations
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              RunOrder: 1
+              Configuration:
+                ProjectName: !Ref MigrationProject
+                EnvironmentVariables: !Sub '[{"name":"IMAGE_TAG","value":"#{BuildVariables.IMAGE_TAG}","type":"PLAINTEXT"}]'
+              InputArtifacts:
+                - Name: BuildArtifact
+              OutputArtifacts: []
+        - Name: Deploy
+          Actions:
+            - Name: DeployApiAndWorker
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              RunOrder: 1
+              Configuration:
+                ProjectName: !Ref DeployProject
+                EnvironmentVariables: !Sub '[{"name":"IMAGE_TAG","value":"#{BuildVariables.IMAGE_TAG}","type":"PLAINTEXT"}]'
+              InputArtifacts:
+                - Name: BuildArtifact
+              OutputArtifacts: []
+        - Name: SmokeTest
+          Actions:
+            - Name: VerifyApiHealth
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              RunOrder: 1
+              Configuration:
+                ProjectName: !Ref SmokeTestProject
+              InputArtifacts:
+                - Name: BuildArtifact
+              OutputArtifacts: []
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+Outputs:
+  ApplicationPipelineName:
+    Description: HookRelay application delivery pipeline.
+    Value: !Ref ApplicationPipeline
+  ApplicationPipelineArn:
+    Description: ARN of the application delivery pipeline.
+    Value: !Sub "arn:${AWS::Partition}:codepipeline:${AWS::Region}:${AWS::AccountId}:${ApplicationPipeline}"
+  ArtifactBucketName:
+    Description: S3 bucket storing CodePipeline artifacts.
+    Value: !Ref ArtifactBucket
+  CloudFormationExecutionRoleArn:
+    Description: Role used to update the API and worker service stacks.
+    Value: !GetAtt CloudFormationExecutionRole.Arn

@@ -24,6 +24,7 @@ cloudformation/
   api-service.yaml
   worker-service.yaml
   migration-task.yaml
+  application-pipeline.yaml
 
 parameters/
   int.json
@@ -35,6 +36,11 @@ parameters/
   api-service-int.json
   worker-service-int.json
   migration-task-int.json
+  application-pipeline-int.json
+
+.github/
+  workflows/
+    validate-infra.yml
 ```
 
 ## Infrastructure stack dependencies
@@ -54,6 +60,32 @@ Create or update stacks in this dependency order:
 The API and worker services default to desired count zero to avoid starting Fargate tasks unintentionally. Set the desired count explicitly when launching the application.
 
 The ALB template requires a valid ACM certificate ARN in `ap-south-1`. The runtime-secret ARN placeholders in parameter files must be replaced with actual Secrets Manager ARNs before deployment. Placeholder parameter values are intentionally invalid so they cannot be deployed accidentally.
+
+
+## Application delivery pipeline
+
+The application pipeline is defined in `cloudformation/application-pipeline.yaml` and configured by `parameters/application-pipeline-int.json`. It watches the configured branch of the private `Arshdeep-13/hookrelay-backend` repository through AWS CodeConnections.
+
+Pipeline stages:
+
+1. **Source** — retrieves the backend commit.
+2. **Build** — runs `go test ./...`, builds the API, worker and migration Docker targets, and pushes immutable `git-<12-character-commit>` tags to ECR.
+3. **Migration** — updates the migration task-definition stack through CloudFormation, launches one Fargate task in private subnets, and waits for its container exit code. A non-zero exit stops the pipeline.
+4. **Deploy** — updates the API and worker service stacks through CloudFormation. The API uses ECS-native blue/green deployment; the worker uses ECS rolling deployment.
+5. **Smoke test** — calls `GET /api/v1/healthz` using the configured public HTTPS API URL.
+
+Migrations must follow an expand-and-contract approach so old and new application revisions can safely overlap. The pipeline never automatically rolls back database migrations.
+
+### Pipeline prerequisites
+
+- An active AWS CodeConnections GitHub connection in `ap-south-1`, authorized for the private backend repository. Supply its ARN as `CodeStarConnectionArn`.
+- Existing network, security, ECR, ECS foundation, migration task, API service and worker service stacks with the configured names.
+- Valid runtime secret ARNs already configured on those stacks.
+- A deployed ALB, DNS record, and ACM certificate, with `SmokeTestUrl` set to the public HTTPS API base URL.
+
+The pipeline template creates persistent CodePipeline, CodeBuild, S3 artifact storage, CloudWatch Logs and IAM resources. It does not create or start Fargate tasks until a pipeline execution reaches the migration or deployment stages. CodeBuild minutes, S3 storage and CloudWatch Logs can incur charges.
+
+The `.github/workflows/validate-infra.yml` workflow runs `cfn-lint` against the CloudFormation templates and validates parameter JSON files on pushes and pull requests.
 
 ## Network architecture
 
