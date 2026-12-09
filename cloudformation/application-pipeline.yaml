@@ -632,7 +632,7 @@ Resources:
                 ConnectionArn: !Ref CodeStarConnectionArn
                 FullRepositoryId: !Ref BackendRepositoryFullName
                 BranchName: !Ref BackendBranchName
-                DetectChanges: "true"
+                DetectChanges: "false"
                 OutputArtifactFormat: CODE_ZIP
               OutputArtifacts:
                 - Name: BackendSource

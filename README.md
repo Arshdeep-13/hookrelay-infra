@@ -64,7 +64,7 @@ The ALB template requires a valid ACM certificate ARN in `ap-south-1`. The runti
 
 ## Application delivery pipeline
 
-The application pipeline is defined in `cloudformation/application-pipeline.yaml` and configured by `parameters/application-pipeline-int.json`. It watches the configured branch of the private `Arshdeep-13/hookrelay-backend` repository through AWS CodeConnections.
+The application pipeline is defined in `cloudformation/application-pipeline.yaml` and configured by `parameters/application-pipeline-int.json`. It reads the configured branch of the private `Arshdeep-13/hookrelay-backend` repository through AWS CodeConnections. Automatic source change detection is disabled: pushes and merges do not start deployments. Start a release manually from the AWS CodePipeline console using **Release change** / **Start pipeline** when you are ready to deploy the latest commit.
 
 Pipeline stages:
 
@@ -85,7 +85,7 @@ Migrations must follow an expand-and-contract approach so old and new applicatio
 
 The pipeline template creates persistent CodePipeline, CodeBuild, S3 artifact storage, CloudWatch Logs and IAM resources. It does not create or start Fargate tasks until a pipeline execution reaches the migration or deployment stages. CodeBuild minutes, S3 storage and CloudWatch Logs can incur charges.
 
-The `.github/workflows/validate-infra.yml` workflow runs `cfn-lint` against the CloudFormation templates and validates parameter JSON files on pushes and pull requests.
+Infrastructure validation is performed manually before deployment (for example, run `cfn-lint cloudformation/*.yaml` and validate every parameter JSON file locally). No GitHub Actions workflow is used.
 
 ## Network architecture
 
