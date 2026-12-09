@@ -150,6 +150,67 @@ Resources:
         - Key: Component
           Value: worker
 
+  
+  # --------------------------------------------------
+  # Migration Repository
+  # --------------------------------------------------
+
+  MigrationRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "${ProjectName}/migration"
+
+      ImageTagMutability: IMMUTABLE
+
+      ImageScanningConfiguration:
+        ScanOnPush: true
+
+      EncryptionConfiguration:
+        EncryptionType: AES256
+
+      LifecyclePolicy:
+        LifecyclePolicyText: !Sub |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Expire untagged images after retention period.",
+                "selection": {
+                  "tagStatus": "untagged",
+                  "countType": "sinceImagePushed",
+                  "countUnit": "days",
+                  "countNumber": ${UntaggedImageRetentionDays}
+                },
+                "action": {
+                  "type": "expire"
+                }
+              },
+              {
+                "rulePriority": 2,
+                "description": "Retain recent Git commit images.",
+                "selection": {
+                  "tagStatus": "tagged",
+                  "tagPrefixList": ["git-"],
+                  "countType": "imageCountMoreThan",
+                  "countNumber": ${ImageRetentionCount}
+                },
+                "action": {
+                  "type": "expire"
+                }
+              }
+            ]
+          }
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-migration"
+
+        - Key: Project
+          Value: !Ref ProjectName
+
+        - Key: Component
+          Value: migration
+
 Outputs:
   ApiRepositoryName:
     Description: ECR repository name for the API.
