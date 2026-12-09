@@ -1,0 +1,188 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >
+  HookRelay container registry foundation.
+  Creates private ECR repositories for API and worker images.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: hookrelay
+    AllowedPattern: "^[a-z][a-z0-9-]{1,22}$"
+
+  ImageRetentionCount:
+    Type: Number
+    Default: 30
+    MinValue: 5
+    MaxValue: 100
+    Description: Number of recent tagged Git images to retain per repository.
+
+  UntaggedImageRetentionDays:
+    Type: Number
+    Default: 7
+    MinValue: 1
+    MaxValue: 30
+    Description: Days before untagged images are expired.
+
+Resources:
+  # --------------------------------------------------
+  # API Repository
+  # --------------------------------------------------
+
+  ApiRepository:
+    Type: AWS::ECR::Repository
+
+    Properties:
+      RepositoryName: !Sub "${ProjectName}/api"
+
+      # Build tags are immutable.
+      ImageTagMutability: IMMUTABLE
+
+      # Enable basic vulnerability scanning on image push.
+      ImageScanningConfiguration:
+        ScanOnPush: true
+
+      # Encrypt images at rest.
+      EncryptionConfiguration:
+        EncryptionType: AES256
+
+      LifecyclePolicy:
+        LifecyclePolicyText: !Sub |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Expire untagged images after the retention period.",
+                "selection": {
+                  "tagStatus": "untagged",
+                  "countType": "sinceImagePushed",
+                  "countUnit": "days",
+                  "countNumber": ${UntaggedImageRetentionDays}
+                },
+                "action": {
+                  "type": "expire"
+                }
+              },
+              {
+                "rulePriority": 2,
+                "description": "Retain recent Git commit images.",
+                "selection": {
+                  "tagStatus": "tagged",
+                  "tagPrefixList": ["git-"],
+                  "countType": "imageCountMoreThan",
+                  "countNumber": ${ImageRetentionCount}
+                },
+                "action": {
+                  "type": "expire"
+                }
+              }
+            ]
+          }
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-api"
+
+        - Key: Project
+          Value: !Ref ProjectName
+
+        - Key: Component
+          Value: api
+
+  # --------------------------------------------------
+  # Worker Repository
+  # --------------------------------------------------
+
+  WorkerRepository:
+    Type: AWS::ECR::Repository
+
+    Properties:
+      RepositoryName: !Sub "${ProjectName}/worker"
+
+      ImageTagMutability: IMMUTABLE
+
+      ImageScanningConfiguration:
+        ScanOnPush: true
+
+      EncryptionConfiguration:
+        EncryptionType: AES256
+
+      LifecyclePolicy:
+        LifecyclePolicyText: !Sub |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Expire untagged images after the retention period.",
+                "selection": {
+                  "tagStatus": "untagged",
+                  "countType": "sinceImagePushed",
+                  "countUnit": "days",
+                  "countNumber": ${UntaggedImageRetentionDays}
+                },
+                "action": {
+                  "type": "expire"
+                }
+              },
+              {
+                "rulePriority": 2,
+                "description": "Retain recent Git commit images.",
+                "selection": {
+                  "tagStatus": "tagged",
+                  "tagPrefixList": ["git-"],
+                  "countType": "imageCountMoreThan",
+                  "countNumber": ${ImageRetentionCount}
+                },
+                "action": {
+                  "type": "expire"
+                }
+              }
+            ]
+          }
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-worker"
+
+        - Key: Project
+          Value: !Ref ProjectName
+
+        - Key: Component
+          Value: worker
+
+Outputs:
+  ApiRepositoryName:
+    Description: ECR repository name for the API.
+    Value: !Ref ApiRepository
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiRepositoryName"
+
+  ApiRepositoryUri:
+    Description: Full ECR image URI for the API.
+    Value: !GetAtt ApiRepository.RepositoryUri
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiRepositoryUri"
+
+  ApiRepositoryArn:
+    Description: ECR repository ARN for the API.
+    Value: !GetAtt ApiRepository.Arn
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiRepositoryArn"
+
+  WorkerRepositoryName:
+    Description: ECR repository name for the worker.
+    Value: !Ref WorkerRepository
+    Export:
+      Name: !Sub "${AWS::StackName}-WorkerRepositoryName"
+
+  WorkerRepositoryUri:
+    Description: Full ECR image URI for the worker.
+    Value: !GetAtt WorkerRepository.RepositoryUri
+    Export:
+      Name: !Sub "${AWS::StackName}-WorkerRepositoryUri"
+
+  WorkerRepositoryArn:
+    Description: ECR repository ARN for the worker.
+    Value: !GetAtt WorkerRepository.Arn
+    Export:
+      Name: !Sub "${AWS::StackName}-WorkerRepositoryArn"
