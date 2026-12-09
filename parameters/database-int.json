@@ -5,6 +5,7 @@
   {"ParameterKey":"SecurityStackName","ParameterValue":"hookrelay-int-security"},
   {"ParameterKey":"DatabaseName","ParameterValue":"hookrelay"},
   {"ParameterKey":"MasterUsername","ParameterValue":"hookrelay_admin"},
+  {"ParameterKey":"EngineVersion","ParameterValue":"17.7"},
   {"ParameterKey":"DBInstanceClass","ParameterValue":"db.t4g.micro"},
   {"ParameterKey":"AllocatedStorage","ParameterValue":"20"},
   {"ParameterKey":"DatabasePort","ParameterValue":"5432"},
