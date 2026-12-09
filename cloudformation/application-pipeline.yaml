@@ -25,7 +25,7 @@ Parameters:
   CodeStarConnectionArn:
     Type: String
     Description: Active AWS CodeConnections GitHub connection ARN.
-    AllowedPattern: "^arn:[^:]+:codestar-connections:[^:]+:[0-9]{12}:connection/.+$"
+    AllowedPattern: "^arn:[^:]+:(codeconnections|codestar-connections):[^:]+:[0-9]{12}:connection/.+$"
   NetworkStackName:
     Type: String
     Default: hookrelay-int-network
@@ -111,7 +111,9 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action: codestar-connections:UseConnection
+                Action:
+                  - codeconnections:UseConnection
+                  - codestar-connections:UseConnection
                 Resource: !Ref CodeStarConnectionArn
               - Effect: Allow
                 Action: [s3:GetBucketVersioning, s3:GetBucketAcl, s3:GetBucketLocation, s3:ListBucket]
