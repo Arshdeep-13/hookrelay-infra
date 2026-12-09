@@ -44,6 +44,16 @@ Parameters:
     Description: ARN of the worker runtime JSON secret in Secrets Manager.
     AllowedPattern: "^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$"
 
+  MigrationImageTag:
+    Type: String
+    AllowedPattern: "^git-[a-f0-9]{7,40}$"
+    Description: Immutable migration image tag.
+
+  MigrationRuntimeSecretArn:
+    Type: String
+    Description: ARN of the migration runtime JSON secret.
+    AllowedPattern: "^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$"
+
   ApiContainerPort:
     Type: Number
     Default: 8080
@@ -108,6 +118,7 @@ Resources:
                 Resource:
                   - !Ref ApiRuntimeSecretArn
                   - !Ref WorkerRuntimeSecretArn
+                  - !Ref MigrationRuntimeSecretArn
 
       Tags:
         - Key: Project
@@ -171,6 +182,32 @@ Resources:
           Value: !Ref Environment
 
   # --------------------------------------------------
+  # Migration Task Role
+  # --------------------------------------------------
+
+  MigrationTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${Environment}-migration-task"
+
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ecs-tasks.amazonaws.com
+            Action:
+              - sts:AssumeRole
+
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+        - Key: Environment
+          Value: !Ref Environment
+
+  # --------------------------------------------------
   # CloudWatch Log Groups
   # --------------------------------------------------
 
@@ -191,6 +228,19 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub "/ecs/${ProjectName}/${Environment}/worker"
+      RetentionInDays: 14
+
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+        - Key: Environment
+          Value: !Ref Environment
+
+  MigrationLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${ProjectName}/${Environment}/migration"
       RetentionInDays: 14
 
       Tags:
@@ -335,6 +385,65 @@ Resources:
         - Key: Environment
           Value: !Ref Environment
 
+  # --------------------------------------------------
+  # Migration Task Definition
+  # --------------------------------------------------
+
+  MigrationTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-${Environment}-migration"
+
+      Cpu: "256"
+      Memory: "512"
+
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+
+      ExecutionRoleArn: !GetAtt TaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt MigrationTaskRole.Arn
+
+      RuntimePlatform:
+        OperatingSystemFamily: LINUX
+        CpuArchitecture: X86_64
+
+      ContainerDefinitions:
+        - Name: hookrelay-migration
+
+          Image:
+            Fn::Join:
+              - ""
+              - - Fn::ImportValue:
+                    Fn::Sub: "${ECRStackName}-MigrationRepositoryUri"
+                - ":"
+                - !Ref MigrationImageTag
+
+          Essential: true
+
+          # Docker ENTRYPOINT is /app/migration.
+          # Override Docker CMD explicitly to run migrations up.
+          Command:
+            - up
+
+          Secrets:
+            - Name: DATABASE_URL
+              ValueFrom: !Sub "${MigrationRuntimeSecretArn}:DATABASE_URL::"
+
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref MigrationLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: migration
+
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+
+        - Key: Environment
+          Value: !Ref Environment
+
 Outputs:
   ECSClusterName:
     Description: ECS cluster name.
@@ -373,3 +482,13 @@ Outputs:
   WorkerTaskRoleArn:
     Description: Worker application task role ARN.
     Value: !GetAtt WorkerTaskRole.Arn
+
+  MigrationTaskDefinitionArn:
+    Description: Migration Fargate task definition ARN.
+    Value: !Ref MigrationTaskDefinition
+    Export:
+      Name: !Sub "${AWS::StackName}-MigrationTaskDefinitionArn"
+
+  MigrationTaskRoleArn:
+    Description: Migration application task role ARN.
+    Value: !GetAtt MigrationTaskRole.Arn

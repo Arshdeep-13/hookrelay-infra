@@ -247,3 +247,21 @@ Outputs:
     Value: !GetAtt WorkerRepository.Arn
     Export:
       Name: !Sub "${AWS::StackName}-WorkerRepositoryArn"
+
+  MigrationRepositoryName:
+    Description: ECR repository name for migrations.
+    Value: !Ref MigrationRepository
+    Export:
+      Name: !Sub "${AWS::StackName}-MigrationRepositoryName"
+
+  MigrationRepositoryUri:
+    Description: Full ECR image URI for migrations.
+    Value: !GetAtt MigrationRepository.RepositoryUri
+    Export:
+      Name: !Sub "${AWS::StackName}-MigrationRepositoryUri"
+
+  MigrationRepositoryArn:
+    Description: ECR repository ARN for migrations.
+    Value: !GetAtt MigrationRepository.Arn
+    Export:
+      Name: !Sub "${AWS::StackName}-MigrationRepositoryArn"
