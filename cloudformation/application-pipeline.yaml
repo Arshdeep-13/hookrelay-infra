@@ -184,7 +184,18 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action: [ecs:RunTask, ecs:DescribeTasks]
+                Action: ecs:RunTask
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${ProjectName}-${Environment}-migration:*"
+                  - Fn::ImportValue:
+                      Fn::Sub: "${ECSStackName}-ECSClusterArn"
+                Condition:
+                  ArnEquals:
+                    ecs:cluster:
+                      Fn::ImportValue:
+                        Fn::Sub: "${ECSStackName}-ECSClusterArn"
+              - Effect: Allow
+                Action: ecs:DescribeTasks
                 Resource: "*"
               - Effect: Allow
                 Action: [cloudformation:DescribeStacks, cloudformation:DescribeStackEvents]
@@ -237,6 +248,7 @@ Resources:
               - Effect: Allow
                 Action:
                   - ecs:RegisterTaskDefinition
+                  - ecs:DeregisterTaskDefinition
                   - ecs:DescribeTaskDefinition
                   - ecs:UpdateService
                   - ecs:DescribeServices
