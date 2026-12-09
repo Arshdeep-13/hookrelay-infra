@@ -1,0 +1,7 @@
+[
+  {"ParameterKey":"ProjectName","ParameterValue":"hookrelay"},
+  {"ParameterKey":"Environment","ParameterValue":"int"},
+  {"ParameterKey":"NetworkStackName","ParameterValue":"hookrelay-int-network"},
+  {"ParameterKey":"ApiContainerPort","ParameterValue":"8080"},
+  {"ParameterKey":"DatabasePort","ParameterValue":"5432"}
+]

@@ -1,0 +1,93 @@
+AWSTemplateFormatVersion: "2010-09-09"
+
+Description: >
+  HookRelay one-off database migration Fargate task definition.
+  CodeBuild runs this task before application service deployments.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: hookrelay
+    AllowedPattern: "^[a-z][a-z0-9-]{1,22}$"
+
+  Environment:
+    Type: String
+    Default: int
+    AllowedValues:
+      - int
+      - uat
+      - prod
+
+  ECSStackName:
+    Type: String
+    Default: hookrelay-int-ecs
+
+  ECRStackName:
+    Type: String
+    Default: hookrelay-int-ecr
+
+  MigrationImageTag:
+    Type: String
+    AllowedPattern: "^git-[a-f0-9]{7,40}$"
+    Description: Immutable migration image tag.
+
+  MigrationRuntimeSecretArn:
+    Type: String
+    Description: ARN of the migration runtime JSON secret.
+    AllowedPattern: "^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$"
+
+Resources:
+  MigrationTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-${Environment}-migration"
+      Cpu: "256"
+      Memory: "512"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn:
+        Fn::ImportValue:
+          Fn::Sub: "${ECSStackName}-TaskExecutionRoleArn"
+      TaskRoleArn:
+        Fn::ImportValue:
+          Fn::Sub: "${ECSStackName}-MigrationTaskRoleArn"
+      RuntimePlatform:
+        OperatingSystemFamily: LINUX
+        CpuArchitecture: X86_64
+      ContainerDefinitions:
+        - Name: hookrelay-migration
+          Image:
+            Fn::Join:
+              - ""
+              - - Fn::ImportValue:
+                    Fn::Sub: "${ECRStackName}-MigrationRepositoryUri"
+                - ":"
+                - !Ref MigrationImageTag
+          Essential: true
+          StopTimeout: 120
+          Command:
+            - up
+          Secrets:
+            - Name: DATABASE_URL
+              ValueFrom: !Sub "${MigrationRuntimeSecretArn}:DATABASE_URL::"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group:
+                Fn::ImportValue:
+                  Fn::Sub: "${ECSStackName}-MigrationLogGroupName"
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: migration
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+
+Outputs:
+  MigrationTaskDefinitionArn:
+    Description: One-off migration Fargate task definition ARN.
+    Value: !Ref MigrationTaskDefinition
+    Export:
+      Name: !Sub "${AWS::StackName}-MigrationTaskDefinitionArn"

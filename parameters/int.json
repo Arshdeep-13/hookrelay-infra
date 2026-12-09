@@ -1,0 +1,14 @@
+[
+  {"ParameterKey":"ProjectName","ParameterValue":"hookrelay"},
+  {"ParameterKey":"Environment","ParameterValue":"int"},
+  {"ParameterKey":"AvailabilityZoneA","ParameterValue":"ap-south-1a"},
+  {"ParameterKey":"AvailabilityZoneB","ParameterValue":"ap-south-1b"},
+  {"ParameterKey":"VpcCidr","ParameterValue":"10.20.0.0/16"},
+  {"ParameterKey":"PublicSubnetACidr","ParameterValue":"10.20.0.0/24"},
+  {"ParameterKey":"PublicSubnetBCidr","ParameterValue":"10.20.1.0/24"},
+  {"ParameterKey":"AppPrivateSubnetACidr","ParameterValue":"10.20.10.0/24"},
+  {"ParameterKey":"AppPrivateSubnetBCidr","ParameterValue":"10.20.11.0/24"},
+  {"ParameterKey":"DbIsolatedSubnetACidr","ParameterValue":"10.20.20.0/24"},
+  {"ParameterKey":"DbIsolatedSubnetBCidr","ParameterValue":"10.20.21.0/24"},
+  {"ParameterKey":"NatGatewayMode","ParameterValue":"Single"}
+]

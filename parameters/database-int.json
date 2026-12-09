@@ -1,0 +1,14 @@
+[
+  {"ParameterKey":"ProjectName","ParameterValue":"hookrelay"},
+  {"ParameterKey":"Environment","ParameterValue":"int"},
+  {"ParameterKey":"NetworkStackName","ParameterValue":"hookrelay-int-network"},
+  {"ParameterKey":"SecurityStackName","ParameterValue":"hookrelay-int-security"},
+  {"ParameterKey":"DatabaseName","ParameterValue":"hookrelay"},
+  {"ParameterKey":"MasterUsername","ParameterValue":"hookrelay_admin"},
+  {"ParameterKey":"DBInstanceClass","ParameterValue":"db.t4g.micro"},
+  {"ParameterKey":"AllocatedStorage","ParameterValue":"20"},
+  {"ParameterKey":"DatabasePort","ParameterValue":"5432"},
+  {"ParameterKey":"BackupRetentionPeriod","ParameterValue":"1"},
+  {"ParameterKey":"MultiAZ","ParameterValue":"false"},
+  {"ParameterKey":"DeletionProtection","ParameterValue":"false"}
+]

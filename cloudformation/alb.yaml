@@ -203,8 +203,8 @@ Resources:
 
   # --------------------------------------------------
   # HTTPS Listener
-  # Initial traffic goes to Blue
-  # CodeDeploy will manage future traffic switching.
+  # ECS manages the production listener rule during
+  # native blue/green deployments.
   # --------------------------------------------------
 
   HttpsListener:
@@ -219,7 +219,33 @@ Resources:
       Certificates:
         - CertificateArn: !Ref CertificateArn
 
+      # ECS updates the production listener rule to shift traffic.
+      # Keep the listener default action closed to unmatched requests.
       DefaultActions:
+        - Type: fixed-response
+          FixedResponseConfig:
+            ContentType: text/plain
+            StatusCode: "404"
+            MessageBody: Not Found
+
+  # --------------------------------------------------
+  # Production Listener Rule
+  # ECS-native blue/green uses this rule for traffic shifting.
+  # --------------------------------------------------
+
+  ApiProductionListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref HttpsListener
+      Priority: 10
+
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values:
+              - "/*"
+
+      Actions:
         - Type: forward
           TargetGroupArn: !Ref ApiBlueTargetGroup
 
@@ -266,3 +292,9 @@ Outputs:
     Value: !Ref HttpsListener
     Export:
       Name: !Sub "${AWS::StackName}-HttpsListenerArn"
+
+  ApiProductionListenerRuleArn:
+    Description: Production listener rule managed by ECS blue/green deployments.
+    Value: !Ref ApiProductionListenerRule
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiProductionListenerRuleArn"
