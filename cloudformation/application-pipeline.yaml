@@ -382,7 +382,7 @@ Resources:
             pre_build:
               commands:
                 - |
-                  set -euo pipefail
+                  set -eu
                   IMAGE_TAG="git-$(printf '%s' "$CODEBUILD_RESOLVED_SOURCE_VERSION" | cut -c1-12)"
                   export IMAGE_TAG
                   echo "Building immutable images: $IMAGE_TAG"
@@ -390,7 +390,7 @@ Resources:
             build:
               commands:
                 - |
-                  set -euo pipefail
+                  set -eu
                   docker run --rm -v "$CODEBUILD_SRC_DIR:/src" -w /src golang:1.26-alpine go test ./...
                   docker build --platform linux/amd64 --target api -t "$API_REPOSITORY_URI:$IMAGE_TAG" .
                   docker build --platform linux/amd64 --target worker -t "$WORKER_REPOSITORY_URI:$IMAGE_TAG" .
@@ -398,7 +398,7 @@ Resources:
             post_build:
               commands:
                 - |
-                  set -euo pipefail
+                  set -eu
                   push_if_missing() {
                     IMAGE_URI="$1"
                     REPOSITORY_NAME="$(printf '%s' "$IMAGE_URI" | cut -d/ -f2- | cut -d: -f1)"
@@ -478,7 +478,7 @@ Resources:
             build:
               commands:
                 - |
-                  set -euo pipefail
+                  set -eu
                   test -n "$IMAGE_TAG"
                   PARAMETERS_FILE="$(mktemp)"
                   aws cloudformation describe-stacks --stack-name "$MIGRATION_TASK_STACK_NAME" --query 'Stacks[0].Parameters' --output json |
@@ -552,7 +552,7 @@ Resources:
             build:
               commands:
                 - |
-                  set -euo pipefail
+                  set -eu
                   test -n "$IMAGE_TAG"
                   update_stack_image() {
                     STACK_NAME="$1"
@@ -612,7 +612,7 @@ Resources:
             build:
               commands:
                 - |
-                  set -euo pipefail
+                  set -eu
                   echo "Checking API health endpoint."
                   curl --fail --silent --show-error                     --connect-timeout 5                     --max-time 20                     --retry 12                     --retry-delay 5                     --retry-all-errors                     "$SMOKE_TEST_URL/api/v1/healthz"
                   echo
@@ -629,6 +629,7 @@ Resources:
       Name: !Sub "${ProjectName}-${Environment}-application"
       PipelineType: V2
       ExecutionMode: QUEUED
+      RestartExecutionOnUpdate: false
       RoleArn: !GetAtt CodePipelineRole.Arn
       ArtifactStore:
         Type: S3
