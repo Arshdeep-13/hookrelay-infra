@@ -38,6 +38,11 @@ Parameters:
     AllowedPattern: "^[a-zA-Z][a-zA-Z0-9_]{0,62}$"
     NoEcho: true
 
+  EngineVersion:
+    Type: String
+    Default: "17.7"
+    Description: PostgreSQL engine version verified as orderable in ap-south-1.
+
   DBInstanceClass:
     Type: String
     Default: db.t4g.micro
@@ -128,8 +133,7 @@ Resources:
       DBInstanceIdentifier: !Sub "${ProjectName}-${Environment}-postgres"
 
       Engine: postgres
-
-      # EngineVersion omitted to use the regional default.
+      EngineVersion: !Ref EngineVersion
       DBInstanceClass: !Ref DBInstanceClass
 
       DBName: !Ref DatabaseName
