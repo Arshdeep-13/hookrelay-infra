@@ -3,7 +3,7 @@
   {"ParameterKey":"Environment","ParameterValue":"int"},
   {"ParameterKey":"BackendRepositoryFullName","ParameterValue":"Arshdeep-13/hookrelay-backend"},
   {"ParameterKey":"BackendBranchName","ParameterValue":"int"},
-  {"ParameterKey":"CodeStarConnectionArn","ParameterValue":"REPLACE_WITH_ACTIVE_CODESTAR_CONNECTION_ARN"},
+  {"ParameterKey":"CodeStarConnectionArn","ParameterValue":"arn:aws:codeconnections:ap-south-1:583880311901:connection/fd6cfe3a-dbe4-41a6-9779-cb944c4b5e9c"},
   {"ParameterKey":"NetworkStackName","ParameterValue":"hookrelay-int-network"},
   {"ParameterKey":"SecurityStackName","ParameterValue":"hookrelay-int-security"},
   {"ParameterKey":"ECSStackName","ParameterValue":"hookrelay-int-ecs"},
