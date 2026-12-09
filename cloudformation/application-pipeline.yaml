@@ -106,7 +106,9 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action: codestar-connections:UseConnection
+                Action:
+                  - codeconnections:UseConnection
+                  - codestar-connections:UseConnection
                 Resource: !Ref CodeStarConnectionArn
               - Effect: Allow
                 Action: [s3:GetBucketVersioning, s3:GetBucketAcl, s3:GetBucketLocation, s3:ListBucket]
